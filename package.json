@@ -1,0 +1,10 @@
+{
+  "name": "bot.space",
+  "private": true,
+  "type": "module",
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "build": "npm run build -w web && npm run build -w server",
+    "test": "npm test -w server"
+  }
+}

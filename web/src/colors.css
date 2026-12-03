@@ -1,0 +1,119 @@
+/* ── Colors ─────────────────────────────────────────────────────
+   Black + white first. One warm accent (amber, borrowed from amber-phosphor
+   terminals) carries every interactive + "agent suggested" moment. Semantics
+   are low-chroma so the accent stays the loudest thing on any screen. */
+
+:root {
+  /* Neutral ramp — pure zinc, no warmth. The whole UI is built from these. */
+  --neutral-0:   #ffffff;
+  --neutral-50:  #fafafa;
+  --neutral-100: #f4f4f5;
+  --neutral-200: #e4e4e7;
+  --neutral-300: #d4d4d8;
+  --neutral-400: #a1a1aa;
+  --neutral-500: #71717a;
+  --neutral-600: #52525b;
+  --neutral-700: #3f3f46;
+  --neutral-800: #27272a;
+  --neutral-900: #18181b;
+  --neutral-950: #09090b;
+
+  /* Accent — amber. Always paired with near-black text, never white text. */
+  --amber-100: #fff4d6;
+  --amber-200: #ffe3a3;
+  --amber-300: #ffce5c;
+  --amber-400: #ffb800;
+  --amber-500: #f5a300;
+  --amber-600: #c47f00;
+  --amber-700: #8a5a00;
+
+  /* Semantics — muted on purpose. */
+  --red-100:   #fdeceb;
+  --red-500:   #d93b30;
+  --red-600:   #b32d24;
+  --green-100: #e7f5ec;
+  --green-500: #17803d;
+  --green-600: #126430;
+  --blue-100:  #e8eefc;
+  --blue-500:  #2f5fd6;
+  --blue-600:  #244aa8;
+
+  /* ── Semantic aliases (light is the default theme) ─────────────────────── */
+  --bg-app:        var(--neutral-0);
+  --bg-subtle:     var(--neutral-50);
+  --bg-sunken:     var(--neutral-100);
+  --surface-card:  var(--neutral-0);
+  --surface-panel: var(--neutral-50);
+  --surface-raised:var(--neutral-0);
+  --surface-hover: var(--neutral-100);
+  --surface-active:var(--neutral-200);
+  --surface-invert:var(--neutral-950);
+
+  --text-primary:  var(--neutral-950);
+  --text-body:     var(--neutral-800);
+  --text-muted:    var(--neutral-500);
+  --text-faint:    var(--neutral-400);
+  --text-invert:   var(--neutral-0);
+  --text-on-accent:var(--neutral-950);
+  --text-link:     var(--neutral-950);
+
+  --border-hairline: var(--neutral-200);
+  --border-default:  var(--neutral-300);
+  --border-strong:   var(--neutral-950);
+  --border-focus:    var(--amber-400);
+
+  --accent:          var(--amber-400);
+  --accent-hover:    var(--amber-500);
+  --accent-press:    var(--amber-600);
+  --accent-wash:     var(--amber-100);
+  --accent-border:   var(--amber-300);
+  --accent-text:     var(--amber-700);
+
+  --status-ok:      var(--green-500);
+  --status-ok-wash: var(--green-100);
+  --status-danger:      var(--red-500);
+  --status-danger-wash: var(--red-100);
+  --status-info:      var(--blue-500);
+  --status-info-wash: var(--blue-100);
+
+  /* Dot-grid graph-paper backdrop */
+  --grid-dot: var(--neutral-300);
+  --grid-size: 24px;
+  --grid-dot-size: 1px;
+}
+
+/* ── Dark theme ──────────────────────────────────────────────────────────── */
+[data-theme="dark"] {
+  --bg-app:        var(--neutral-950);
+  --bg-subtle:     #0d0d0f;
+  --bg-sunken:     #000000;
+  --surface-card:  var(--neutral-950);
+  --surface-panel: #0d0d0f;
+  --surface-raised:var(--neutral-900);
+  --surface-hover: var(--neutral-900);
+  --surface-active:var(--neutral-800);
+  --surface-invert:var(--neutral-0);
+
+  --text-primary:  var(--neutral-0);
+  --text-body:     var(--neutral-200);
+  --text-muted:    var(--neutral-400);
+  --text-faint:    var(--neutral-600);
+  --text-invert:   var(--neutral-950);
+  --text-on-accent:var(--neutral-950);
+  --text-link:     var(--neutral-0);
+
+  --border-hairline: var(--neutral-800);
+  --border-default:  var(--neutral-700);
+  --border-strong:   var(--neutral-0);
+  --border-focus:    var(--amber-400);
+
+  --accent-wash:   #2a1f00;
+  --accent-border: var(--amber-700);
+  --accent-text:   var(--amber-300);
+
+  --status-ok-wash:     #0c2417;
+  --status-danger-wash: #2a100e;
+  --status-info-wash:   #10182f;
+
+  --grid-dot: var(--neutral-800);
+}
