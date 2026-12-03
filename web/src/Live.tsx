@@ -176,7 +176,8 @@ function Classroom({ room, incidents }: { room: Room; incidents: Incidents | nul
 
 type Incidents = { lastStart: number | null; days: number | null; bestDays: number | null };
 type Trip = { id: number; bot: string; kind: 'coffee' | 'visit'; to: string; path: Pt[]; start: number };
-type Event = { at: number; text: string };
+// Bots are kept by name and titled when shown: the first activity snapshot can land before the roster loads.
+type Event = { at: number; parts: (string | { bot: string })[] };
 
 /**
  * A bot walking a route: out, a pause, and back. It moves by ref on animation frames, so the room doesn't
@@ -234,7 +235,7 @@ export function LiveView({ onClose }: { onClose: () => void }) {
   const roomRef = useRef<Room | null>(null);
   const tripsRef = useRef<Trip[]>([]);
   tripsRef.current = trips;
-  const log = (text: string) => setEvents((es) => [{ at: Date.now(), text }, ...es].slice(0, 6));
+  const log = (...parts: Event['parts']) => setEvents((es) => [{ at: Date.now(), parts }, ...es].slice(0, 6));
 
   // Roster every minute (a new or retired bot changes the room), the incident sign every ten.
   useEffect(() => {
@@ -262,11 +263,9 @@ export function LiveView({ onClose }: { onClose: () => void }) {
   // Live feeds: working, needs-you, and bot-to-bot visits.
   const busyRef = useRef<string[]>([]);
   useEffect(() => activity((b) => {
-    for (const n of b) if (!busyRef.current.includes(n)) log(`${titleRef.current(n)} started working`);
+    for (const n of b) if (!busyRef.current.includes(n)) log({ bot: n }, ' started working');
     busyRef.current = b; setBusy(b);
-  }, setWaiting, (v) => { if (startTrip(v.from, v.to, 'visit')) log(`${titleRef.current(v.from)} → ${titleRef.current(v.to)}`); }), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const titleRef = useRef(title);
-  titleRef.current = title;
+  }, setWaiting, (v) => { if (startTrip(v.from, v.to, 'visit')) log({ bot: v.from }, ' → ', { bot: v.to }); }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = (b: Bot): Status => statusOf(busy.includes(b.name), waiting.some((w) => w.bot === b.name), lastSeen(b), now);
 
@@ -281,7 +280,7 @@ export function LiveView({ onClose }: { onClose: () => void }) {
       if (document.visibilityState === 'visible') {
         const free = botsRef.current.filter((b) => statusRef.current(b) === 'idle' && !tripsRef.current.some((x) => x.bot === b.name));
         const pick = free[Math.floor(Math.random() * free.length)];
-        if (pick && startTrip(pick.name, 'coffee', 'coffee')) log(`${pick.title} went for coffee`);
+        if (pick && startTrip(pick.name, 'coffee', 'coffee')) log({ bot: pick.name }, ' went for coffee');
       }
       plan();
     };
@@ -363,7 +362,9 @@ export function LiveView({ onClose }: { onClose: () => void }) {
     const trip = trips.find((t) => t.bot === b.name);
     const st = status(b);
     const word = trip ? (trip.kind === 'coffee' ? 'Getting coffee' : `Visiting ${title(trip.to)}`) : WORDS[st];
-    return { b, st, word };
+    // Up and walking: the chip says so, unless the bot is busy or needs you (those matter more).
+    const chip = trip && (st === 'idle' || st === 'sleep') ? 'Away' : WORDS[st];
+    return { b, st, word, chip };
   });
 
   return (
@@ -395,12 +396,12 @@ export function LiveView({ onClose }: { onClose: () => void }) {
         </svg>
       </div>
       <ul className="live-list">
-        {list.map(({ b, st, word }) => (
-          <li key={b.name}><span className="n">{b.title}</span><span className="w">{word}</span><span className={`chip ${st}`}>{WORDS[st].toUpperCase()}</span></li>
+        {list.map(({ b, st, word, chip }) => (
+          <li key={b.name}><span className="n">{b.title}</span><span className="w">{word}</span><span className={`chip ${st}`}>{chip.toUpperCase()}</span></li>
         ))}
       </ul>
       <div className="live-ticker" aria-live="polite">
-        {events.length ? events.slice(0, 4).map((e) => <span key={e.at + e.text}><b>{clock(e.at)}</b> {e.text}</span>) : <span className="faint">Watching. Things show up here as they happen.</span>}
+        {events.length ? events.slice(0, 4).map((e, i) => <span key={`${e.at}-${i}`}><b>{clock(e.at)}</b> {e.parts.map((p) => typeof p === 'string' ? p : title(p.bot)).join('')}</span>) : <span className="faint">Watching. Things show up here as they happen.</span>}
       </div>
     </div>
   );
