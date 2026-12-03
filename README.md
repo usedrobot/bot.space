@@ -4,6 +4,19 @@ A phone-first chat app for the bots on your own [Hermes](https://github.com/Nous
 
 What's in it: a chat for every Bot Mode bot (with the `default` bot pinned first), live tool activity, approvals and questions, attachments, briefs (long answers as a reading page with PDF export), routines, group chats, topic threads, slash commands, Web Push notifications, and a "Live view" of every bot in one room.
 
+## What it looks like
+
+<p>
+  <img src="docs/screenshots/home-phone.png" alt="Phone home: a Needs you card and every bot, newest first" width="260">
+  <img src="docs/screenshots/brief-phone.png" alt="A brief open as its own reading page" width="260">
+</p>
+
+![A chat on desktop: a comparison table and a brief card](docs/screenshots/chat-desktop.png)
+
+![The Live view: every bot in one room, working, asleep or waiting on you](docs/screenshots/live-desktop.png)
+
+The screenshots use made-up bots and data.
+
 ## Before you use it
 
 - **Single user, tailnet only.** One email and password, and no public access. It's meant to sit behind [Tailscale Serve](https://tailscale.com/kb/1312/serve), reachable only from your own devices. Don't put it on the open internet.
