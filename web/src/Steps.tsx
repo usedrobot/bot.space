@@ -22,7 +22,7 @@ export function StepsRow({ steps, live, head }: { steps: Step[]; live?: boolean;
   const [open, setOpen] = useState(false);
   const any = steps.length > 0;
   return (
-    <div className={`steps${open ? ' open' : ''}${live ? ' live' : ''}`}>
+    <div className={`steps${open ? ' open' : ''}${live ? ' steps-live' : ''}`}>
       <button className="steps-head" onClick={() => any && setOpen((o) => !o)} aria-expanded={open} disabled={!any}>
         {head}
         {!live && <span className="steps-sum">{stepsSummary(steps)}</span>}

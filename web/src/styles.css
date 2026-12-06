@@ -652,7 +652,7 @@ a.brief-card:hover { background: var(--surface-hover); border-color: var(--borde
 /* Working steps: one folded line per stretch of a turn; tap for each call, thought and edit. */
 .steps { align-self: stretch; max-width: 100%; }
 .steps-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; max-width: 100%; font-size: 13px; color: var(--text-faint); padding: 2px 0; cursor: pointer; }
-.steps.live .steps-head { font-size: 14px; color: var(--text-muted); padding: 4px 0; }
+.steps.steps-live .steps-head { font-size: 14px; color: var(--text-muted); padding: 4px 0; }
 .steps-head:disabled { cursor: default; }
 .steps-head:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: 6px; }
 .steps-caret { font-size: 11px; }
