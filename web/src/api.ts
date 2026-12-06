@@ -86,7 +86,17 @@ async function req<T>(path: string, init?: RequestInit & { json?: unknown }): Pr
   return body as T;
 }
 
+export type CallToken = { token: string; model: string; url: string; expiresAt: number };
+export type AskState = { id?: string; state: 'running' | 'done'; result: string | null };
+export type ScheduledCall = { id: string; bot: string; at: number; note: string };
+
 export const api = {
+  callToken: (bot: string, handle?: string) => req<CallToken>(`/api/bots/${bot}/call/token`, { method: 'POST', json: handle ? { handle } : {} }),
+  callAsk: (bot: string, request: string, heard: string) => req<AskState & { id: string }>(`/api/bots/${bot}/call/ask`, { method: 'POST', json: { request, heard } }),
+  callAskState: (bot: string, id: string) => req<AskState>(`/api/bots/${bot}/call/ask/${encodeURIComponent(id)}`),
+  calls: () => req<{ calls: ScheduledCall[]; devices: number; voice: boolean }>('/api/calls'),
+  scheduleCall: (bot: string, at: number, note: string) => req<ScheduledCall>('/api/calls', { method: 'POST', json: { bot, at, note } }),
+  cancelCall: (id: string) => req(`/api/calls/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   me: () => req<{ signedIn: boolean }>('/api/me'),
   login: (email: string, password: string) => req('/api/login', { method: 'POST', json: { email, password } }),
   logout: () => req('/api/logout', { method: 'POST', json: {} }),

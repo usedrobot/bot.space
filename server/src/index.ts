@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { loadConfig } from './config.js';
 import { LoginLimiter, Sessions, sameEmail, verifyPassword } from './auth.js';
 import { Hermes, type BotEvent } from './hermes.js';
@@ -14,6 +15,7 @@ import { getBrief, listBriefs, saveBrief } from './briefs.js';
 import { Seen } from './seen.js';
 import { Push } from './push.js';
 import { answersRoutine, cli, isJobId, Mutes, parseRuns, RunNowJobs } from './routines.js';
+import { Asks, Schedule, Tokens } from './voice.js';
 import { AREAS, listFiles, open, resolveFile, type Area } from './library.js';
 import { basename } from 'node:path';
 import { COMMANDS, findCommand } from './commands.js';
@@ -35,6 +37,14 @@ const hermes = new Hermes(cfg);
 const seen = new Seen(cfg.seenFile);
 const mutes = new Mutes(join(dirname(cfg.seenFile), 'muted-routines.json'));
 const runNow = new RunNowJobs(cfg.hermesBin);
+const tokens = new Tokens(join(homedir(), '.hermes', '.env'));
+const asks = new Asks({
+  busy: (bot) => hermes.working().includes(bot),
+  waitingText: (bot) => hermes.waiting().find((w) => w.bot === bot)?.text ?? null,
+  send: (bot, text, clientId) => hermes.send(bot, text, clientId),
+  history: (bot) => hermes.history(bot),
+});
+const schedule = new Schedule(join(dirname(cfg.seenFile), 'calls.json'));
 // VAPID subject is generic on purpose: it goes to the push service, which needn't learn the tailnet name.
 const push = new Push(cfg.pushKeyFile, cfg.pushSubsFile, 'https://bot.space.invalid');
 const system = new System(cfg.hermesBin, (job) => {
@@ -54,7 +64,7 @@ app.addHook('onSend', async (_req, reply, payload) => {
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Content-Security-Policy',
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-    "font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    "font-src 'self' https://fonts.gstatic.com; connect-src 'self' wss://generativelanguage.googleapis.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   return payload;
 });
 
@@ -495,6 +505,68 @@ app.post('/api/bots/:bot/routines/:rid/:op', { preHandler: guard }, async (req, 
     return { ok: true };
   } catch (e) { return fail(reply, e); }
 });
+
+// ---- voice calls ----
+// Mint one single-use Gemini Live token for one connection of a call (a handle resumes the same call).
+app.post('/api/bots/:bot/call/token', { preHandler: guard }, async (req, reply) => {
+  const bot = botParam(req, reply); if (!bot) return;
+  const handle = (req.body as any)?.handle;
+  if (handle !== undefined && (typeof handle !== 'string' || !/^[\w-]{1,200}$/.test(handle))) return reply.code(400).send({ error: 'bad handle' });
+  try {
+    const b = (await hermes.bots()).find((x) => x.name === bot);
+    if (!b) return reply.code(404).send({ error: 'unknown bot' });
+    const t = await tokens.mint(b.title, b.description, handle);
+    req.log.info({ bot, resume: !!handle }, 'call token');
+    return t;
+  } catch (e) { return fail(reply, e); }
+});
+
+// A spoken request, handed to the bot's chat. Polled: GET …/ask/:id until done.
+app.post('/api/bots/:bot/call/ask', { preHandler: guard }, async (req, reply) => {
+  const bot = botParam(req, reply); if (!bot) return;
+  const b = req.body as any;
+  const request = typeof b?.request === 'string' ? b.request : '';
+  const heard = typeof b?.heard === 'string' ? b.heard : '';
+  if (request.length > 4000 || heard.length > 4000) return reply.code(400).send({ error: 'too long' });
+  try { await hermes.assertBot(bot); } catch (e) { return fail(reply, e); }
+  const r = asks.start(bot, request, heard);
+  req.log.info({ bot, state: r.state }, 'call ask');
+  return r;
+});
+app.get('/api/bots/:bot/call/ask/:id', { preHandler: guard }, async (req, reply) => {
+  const bot = botParam(req, reply); if (!bot) return;
+  const r = asks.get(bot, (req.params as { id: string }).id);
+  return r ?? reply.code(404).send({ error: 'no such request' });
+});
+
+// Scheduled calls: at the time, a notification with a Start call button.
+app.get('/api/calls', { preHandler: guard }, async () => ({ calls: schedule.all(), devices: push.count, voice: tokens.available() }));
+app.post('/api/calls', { preHandler: guard }, async (req, reply) => {
+  const b = req.body as any;
+  const bot = typeof b?.bot === 'string' && BOT.test(b.bot) ? b.bot : '';
+  const at = Number(b?.at);
+  if (!bot || !Number.isFinite(at) || at < Date.now() - 60_000 || at > Date.now() + 366 * 86400_000) return reply.code(400).send({ error: 'pick a time in the future' });
+  try { await hermes.assertBot(bot); } catch (e) { return fail(reply, e); }
+  const s = schedule.add(bot, at, typeof b?.note === 'string' ? b.note : '');
+  req.log.info({ bot, at }, 'call scheduled');
+  return s;
+});
+app.delete('/api/calls/:id', { preHandler: guard }, async (req) => { schedule.remove((req.params as { id: string }).id); return { ok: true }; });
+
+async function ringDue() {
+  for (const c of schedule.due()) {
+    const title = (await hermes.bots().catch(() => [])).find((b) => b.name === c.bot)?.title ?? c.bot;
+    const late = Date.now() - c.at > 10 * 60_000;
+    await push.send({
+      title: `${late ? 'Missed call' : 'Call'} with ${title}`,
+      body: c.note || (late ? `Scheduled for ${new Date(c.at).toLocaleString()}` : 'Tap to start the call'),
+      bot: c.bot, tag: `call:${c.id}`, url: `/?bot=${encodeURIComponent(c.bot)}&call=1`, actions: [{ action: 'call', title: 'Start call' }],
+    }, (m, e) => app.log.warn({ err: e }, m));
+    app.log.info({ bot: c.bot, late }, 'scheduled call rang');
+  }
+}
+setInterval(() => { void ringDue(); }, 20_000).unref();
+setTimeout(() => { void ringDue(); }, 5_000).unref();
 
 // ---- notifications ----
 app.get('/api/push', { preHandler: guard }, async () => ({ key: push.publicKey }));

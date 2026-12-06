@@ -12,6 +12,10 @@ import { appWord, live as stillOpen, needLine, tickFor, timeLeft } from './needs
 import { activity, api, stream, SignedOut, type Attached, type StagedImage, type Bot, type BotEvent, type ChatInfo, type ChatMessage, type Cmd, type CommandResult, type LibFile, type Group, type ModelChoices, type Connection, type Prompt, type Usage, type Waiting, type CatalogApp, type AppAccount, type Shelf, type Thread, type Step, type RoomEvent, type RoutineInput, type RoutineRun, type RoomStatus, type Routine } from './api';
 import { LiveView } from './Live';
 import { applyLive, StepsRow } from './Steps';
+import { CallSheet } from './Call';
+
+/** Set when the page opened from a scheduled call's notification; the chat for that bot opens its call sheet. */
+let callFor: string | null = null;
 import { CommandMenu, InfoLine, matchCommand, menuFor, ModelSheet, NoteCard, SystemSheet, type Note } from './Commands';
 
 /** The command list, fetched once per page load (it only changes with a deploy). */
@@ -113,7 +117,10 @@ function Shell({ onOut }: { onOut: () => void }) {
   }, (e) => { if (e instanceof SignedOut) onOut(); else setErr(e.message); }), [onOut]);
   useEffect(() => {
     // Opened from a notification: /?bot=<name>.
-    const want = new URLSearchParams(location.search).get('bot');
+    const q = new URLSearchParams(location.search);
+    const want = q.get('bot');
+    // A scheduled call's notification: /?bot=<name>&call=1 opens that bot's call sheet (one tap starts the audio).
+    if (want && q.get('call') === '1') callFor = want;
     if (want) {
       store.set(LAST_BOT, want); history.replaceState(null, '', '/');
       if (matchMedia(MOBILE_Q).matches) history.pushState({ bsChat: want }, '');
@@ -849,6 +856,7 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
   const [models, setModels] = useState<{ choices: ModelChoices; filter: string } | null>(null);
   const [sys, setSys] = useState<NonNullable<CommandResult['confirm']> | null>(null);
   const [restore, setRestore] = useState<{ text: string; n: number } | null>(null);
+  const [calling, setCalling] = useState(() => { if (callFor !== bot.name) return false; callFor = null; return true; });
   const loadInfo = useCallback(() => { api.info(bot.name).then(setInfo, () => {}); }, [bot.name]);
   useEffect(() => { setNotes([]); setInfo(null); loadInfo(); }, [loadInfo]);
   const note = (n: Omit<Note, 'id'>, id: string = crypto.randomUUID()) => {
@@ -995,7 +1003,11 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
         <button className="pill" onClick={onPanel}><Avatar bot={bot} size={22} /> {bot.title}</button>
         {picker}
         {!online && <span className="offline">Reconnecting…</span>}
+        <button className="icon-btn call-btn" onClick={() => setCalling(true)} aria-label={`Call ${bot.title}`} title="Call">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" /></svg>
+        </button>
       </header>
+      {calling && <CallSheet bot={bot} face={<Avatar bot={bot} size={96} />} onClose={() => { setCalling(false); refresh(); }} onOut={onOut} />}
       <div className="scroll" ref={scroller} onScroll={(e) => {
         const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       }}>

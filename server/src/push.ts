@@ -37,7 +37,7 @@ export class Push {
   }
   get count() { return this.subs.length; }
   /** Send to every device; forget devices the push service says are gone. */
-  async send(msg: { title: string; body: string; bot?: string; tag?: string }, log: (m: string, e?: unknown) => void) {
+  async send(msg: { title: string; body: string; bot?: string; tag?: string; url?: string; actions?: { action: string; title: string }[] }, log: (m: string, e?: unknown) => void) {
     const gone: string[] = [];
     await Promise.all(this.subs.map(async (s) => {
       try { await webpush.sendNotification(s, JSON.stringify(msg), { TTL: 3600, urgency: 'high' }); }

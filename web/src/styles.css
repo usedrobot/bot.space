@@ -674,3 +674,35 @@ a.brief-card:hover { background: var(--surface-hover); border-color: var(--borde
 .diffl-hunk { color: var(--text-faint); }
 .routine-runs { list-style: none; margin: 4px 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
 .routine-when label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+
+/* Voice calls */
+.chat-head { position: relative; }
+.call-btn { all: unset; box-sizing: border-box; position: absolute; right: 12px; bottom: 8px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--text-muted); cursor: pointer; }
+.call-btn:hover { background: var(--bg-sunken); color: var(--text-primary); }
+.call-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.call-sheet { text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: stretch; max-width: 420px; }
+.call-sheet h2 { margin: 0; }
+.call-face { display: grid; place-items: center; margin: 8px auto 0; border-radius: 50%; transition: transform .2s; }
+.call-face.speaking { animation: call-pulse 1.2s ease-in-out infinite; }
+.call-face.asking { opacity: .75; }
+@keyframes call-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .call-face.speaking { animation: none; } }
+.call-status { margin: 0; }
+.call-lines { max-height: 34vh; overflow-y: auto; text-align: left; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.call-line { margin: 0; }
+.call-line.you { color: var(--text-muted); }
+.call-line.note { color: var(--text-faint); font-size: 12px; font-style: italic; }
+.call-acts { display: flex; gap: 10px; justify-content: center; }
+.call-acts button { min-width: 110px; min-height: 44px; }
+.call-end { all: unset; box-sizing: border-box; min-height: 44px; padding: 0 22px; border-radius: 22px; background: var(--status-danger); color: #fff; font-weight: 600; cursor: pointer; text-align: center; }
+.call-end:focus-visible { outline: 2px solid var(--status-danger); outline-offset: 3px; }
+.seg { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--bg-sunken); }
+.seg button { all: unset; flex: 1; padding: 7px 0; border-radius: 9px; font-size: 14px; color: var(--text-muted); cursor: pointer; text-align: center; }
+.seg button.on { background: var(--bg-app); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.call-schedule { display: grid; gap: 10px; text-align: left; }
+.call-schedule label { display: grid; gap: 4px; font-size: 13px; color: var(--text-muted); }
+.call-schedule input { font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-app); color: var(--text-primary); }
+.call-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.call-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.call-acts .ws-primary { width: auto; margin: 0; padding: 7px 16px; }
+.call-list .link-btn { width: auto; padding: 4px 8px; }

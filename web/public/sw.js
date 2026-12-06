@@ -6,7 +6,8 @@ self.addEventListener('push', (e) => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch { /* not ours */ }
   e.waitUntil(self.registration.showNotification(m.title || 'bot.space', {
-    body: m.body || '', tag: m.tag, renotify: !!m.tag, icon: '/icon.svg', badge: '/icon.svg', data: { bot: m.bot || null },
+    body: m.body || '', tag: m.tag, renotify: !!m.tag, icon: '/icon.svg', badge: '/icon.svg', data: { bot: m.bot || null, url: m.url || null },
+    ...(Array.isArray(m.actions) ? { actions: m.actions.slice(0, 2), requireInteraction: true } : {}),
   }));
 });
 
@@ -22,8 +23,11 @@ self.addEventListener('pushsubscriptionchange', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const bot = e.notification.data && e.notification.data.bot;
-  const url = bot ? `/?bot=${encodeURIComponent(bot)}` : '/';
+  // A scheduled call carries its own link (/?bot=x&call=1). Its Start call button and a tap on the body (iOS shows
+  // no buttons) open the same place; only same-origin paths are followed.
+  const d = e.notification.data || {};
+  const bot = d.bot;
+  const url = typeof d.url === 'string' && d.url.startsWith('/') && !d.url.startsWith('//') ? d.url : bot ? `/?bot=${encodeURIComponent(bot)}` : '/';
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {
