@@ -9,8 +9,9 @@ import { buildSchedule, DAY_NAMES, HOURS, humanCron, parseSchedule, type Freq } 
 import { failedAnchors } from './feed';
 import { ROLES } from './roles';
 import { appWord, live as stillOpen, needLine, tickFor, timeLeft } from './needs';
-import { activity, api, stream, SignedOut, type Attached, type StagedImage, type Bot, type BotEvent, type ChatInfo, type ChatMessage, type Cmd, type CommandResult, type LibFile, type Group, type ModelChoices, type Connection, type Prompt, type Usage, type Waiting, type CatalogApp, type AppAccount, type Shelf, type Thread, type RoomEvent, type RoomStatus, type Routine } from './api';
+import { activity, api, stream, SignedOut, type Attached, type StagedImage, type Bot, type BotEvent, type ChatInfo, type ChatMessage, type Cmd, type CommandResult, type LibFile, type Group, type ModelChoices, type Connection, type Prompt, type Usage, type Waiting, type CatalogApp, type AppAccount, type Shelf, type Thread, type Step, type RoomEvent, type RoutineInput, type RoutineRun, type RoomStatus, type Routine } from './api';
 import { LiveView } from './Live';
+import { applyLive, StepsRow } from './Steps';
 import { CommandMenu, InfoLine, matchCommand, menuFor, ModelSheet, NoteCard, SystemSheet, type Note } from './Commands';
 
 /** The command list, fetched once per page load (it only changes with a deploy). */
@@ -548,6 +549,9 @@ function BotPanel({ bot, onClose, onLook }: { bot: Bot; onClose: () => void; onL
   const [more, setMore] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const reload = useCallback(() => api.routines(bot.name).then(setRoutines, (e) => setErr(e.message)), [bot.name]);
+  // While a Run now is going, check on it every few seconds.
+  const runningNow = !!routines?.some((r) => r.run?.state === 'running');
+  useEffect(() => { if (!runningNow) return; const t = setInterval(reload, 4000); return () => clearInterval(t); }, [runningNow, reload]);
   useEffect(() => {
     setErr('');
     if (tab === 'activity') reload();
@@ -647,22 +651,41 @@ function BotPanel({ bot, onClose, onLook }: { bot: Bot; onClose: () => void; onL
 function RoutineRow({ bot, r, onEdit, onChanged, onErr }: { bot: Bot; r: Routine; onEdit: () => void; onChanged: () => void; onErr: (s: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const op = async (o: 'pause' | 'resume' | 'remove') => {
+  const [runs, setRuns] = useState<RoutineRun[] | null | 'open'>(null);
+  const op = async (o: 'pause' | 'resume' | 'remove' | 'run' | 'mute' | 'unmute') => {
     setBusy(true);
     try { await api.routineOp(bot.name, r.id, o); onChanged(); } catch (e: any) { onErr(e.message); }
     setBusy(false); setConfirm(false);
   };
+  const history = () => {
+    if (runs) { setRuns(null); return; }
+    setRuns('open');
+    api.routineRuns(bot.name, r.id).then(setRuns, (e) => { onErr(e.message); setRuns(null); });
+  };
+  const running = r.run?.state === 'running';
+  const pins = [r.model && `model ${r.model}`, r.reasoning && `reasoning ${r.reasoning}`].filter(Boolean).join(' · ');
   return (
     <div className="routine">
-      <div className="routine-name">{r.name}{!r.enabled && <span className="tag">Paused</span>}</div>
+      <div className="routine-name">{r.name}{!r.enabled && <span className="tag">Paused</span>}{r.muted && <span className="tag">Muted</span>}</div>
       <div className="routine-meta" title={r.schedule}>{humanCron(r.schedule)}{r.enabled && r.nextRun ? ` · next ${fmtWhen(r.nextRun)}` : ''}{r.lastStatus ? ` · last ${r.lastStatus}` : ''}</div>
+      {pins && <div className="routine-meta">{pins}</div>}
+      {running && <div className="routine-meta shimmer">Running now… results land in the chat</div>}
+      {r.run?.state === 'failed' && <div className="routine-meta err">Run now didn&apos;t finish: {r.run.error}</div>}
+      {runs && (runs === 'open' ? <p className="faint">Loading runs…</p> : runs.length === 0 ? <p className="faint">No runs yet.</p> : (
+        <ol className="routine-runs">{runs.map((x) => (
+          <li key={x.id}><span className={x.status === 'completed' ? '' : 'err'}>{x.status}</span> <span className="faint">{fmtWhen(x.at)}{x.source !== 'builtin' ? ` · ${x.source.replace(/_/g, ' ')}` : ''}</span></li>
+        ))}</ol>
+      ))}
       <div className="routine-acts">
         {confirm ? <>
           <span className="faint">Delete this routine?</span>
           <button className="link-btn danger" disabled={busy} onClick={() => op('remove')}>Delete</button>
           <button className="link-btn" disabled={busy} onClick={() => setConfirm(false)}>Keep</button>
         </> : <>
+          <button className="link-btn" disabled={busy || running} onClick={() => op('run')}>{running ? 'Running…' : 'Run now'}</button>
           <button className="link-btn" disabled={busy} onClick={onEdit}>Edit</button>
+          <button className="link-btn" disabled={busy} onClick={history} aria-expanded={!!runs}>History</button>
+          <button className="link-btn" disabled={busy} onClick={() => op(r.muted ? 'unmute' : 'mute')} title="Muted routines still run and post in the chat, without a notification">{r.muted ? 'Unmute' : 'Mute'}</button>
           <button className="link-btn" disabled={busy} onClick={() => op(r.enabled ? 'pause' : 'resume')}>{r.enabled ? 'Pause' : 'Resume'}</button>
           <button className="link-btn" disabled={busy} onClick={() => setConfirm(true)}>Delete</button>
         </>}
@@ -675,6 +698,10 @@ function RoutineForm({ bot, routine, onCancel, onSaved }: { bot: Bot; routine?: 
   const [name, setName] = useState(routine?.name ?? '');
   const [prompt, setPrompt] = useState(routine?.prompt ?? '');
   const [when, setWhen] = useState(() => parseSchedule(routine?.schedule ?? '0 9 * * *'));
+  const [model, setModel] = useState(routine?.model ?? '');
+  const [reasoning, setReasoning] = useState(routine?.reasoning ?? '');
+  const [models, setModels] = useState<{ provider: string; models: string[] } | null>(null);
+  useEffect(() => { if (routine) api.routineModels(bot.name).then(setModels, () => setModels({ provider: '', models: [] })); }, [routine, bot.name]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const schedule = buildSchedule(when);
@@ -682,7 +709,12 @@ function RoutineForm({ bot, routine, onCancel, onSaved }: { bot: Bot; routine?: 
   return (
     <form className="routine-form" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr('');
-      const v = { name: name.trim(), schedule, prompt: prompt.trim() };
+      const v: RoutineInput = { name: name.trim(), schedule, prompt: prompt.trim() };
+      // Pins are edit-only (a new routine follows the bot). Model changes only if the list loaded.
+      if (routine) {
+        v.reasoning = reasoning;
+        if (models) { v.model = model; v.provider = model ? (model === routine.model && routine.provider ? routine.provider : models.provider) : ''; }
+      }
       try { if (routine) await api.editRoutine(bot.name, routine.id, v); else await api.addRoutine(bot.name, v); onSaved(); }
       catch (x: any) { setErr(x.message); setBusy(false); }
     }}>
@@ -715,6 +747,17 @@ function RoutineForm({ bot, routine, onCancel, onSaved }: { bot: Bot; routine?: 
       <label>What to do<textarea required rows={4} maxLength={8000} value={prompt} onChange={(e) => setPrompt(e.target.value)}
         readOnly={!!routine && !routine.promptFull} placeholder={`What ${bot.title} should do each time, as you'd ask it in chat.`} /></label>
       {routine && !routine.promptFull && <p className="faint">Only a preview of these instructions could be loaded, so they can&apos;t be changed here.</p>}
+      {routine && <div className="routine-when">
+        <label>Model<select value={model} onChange={(e) => setModel(e.target.value)} disabled={!models}>
+          <option value="">{models ? "Bot's model" : 'Loading…'}</option>
+          {model && !models?.models.includes(model) && <option value={model}>{model}</option>}
+          {models?.models.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select></label>
+        <label>Reasoning<select value={reasoning} onChange={(e) => setReasoning(e.target.value)}>
+          <option value="">Bot&apos;s setting</option>
+          {['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((x) => <option key={x} value={x}>{x}</option>)}
+        </select></label>
+      </div>}
       {!routine && <p className="faint">Results show up in this chat.</p>}
       {err && <p className="err">{err}</p>}
       <div className="modal-actions">
@@ -786,14 +829,14 @@ function fmtWhen(iso: string) {
 }
 
 type Pending = { clientId: string; at: number; text: string; files: string[]; images: File[]; staged: StagedImage[] | null; state: 'sending' | 'sent' | 'failed'; error?: string };
-type Live = { bubbles: string[]; step: string | null };
+type Live = { bubbles: string[]; step: string | null; steps: Step[] };
 
 function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot: Bot; onOut: () => void; onBack?: () => void; onPanel: () => void; onWorking: (w: boolean) => void; onSeen: () => void; picker?: React.ReactNode }) {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [running, setRunning] = useState(false);
-  const [live, setLive] = useState<Live>({ bubbles: [], step: null });
+  const [live, setLive] = useState<Live>({ bubbles: [], step: null, steps: [] });
   const [pending, setPending] = useState<Pending[]>([]);
   const [online, setOnline] = useState(true);
   const [err, setErr] = useState('');
@@ -818,7 +861,7 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
     try {
       const h = await api.history(bot.name);
       setMessages(h.messages); setPrompts(h.prompts); setConnection(h.connection ?? null); setRunning(h.running); setErr('');
-      if (!h.running) setLive({ bubbles: [], step: null });
+      if (!h.running) setLive({ bubbles: [], step: null, steps: [] });
       // A pending send is done once its text shows up as a stored user turn.
       // Only turns stored after the send count, so resending an old line ("ok") doesn't vanish early.
       setPending((p) => p.filter((x) => x.state === 'failed' || !h.messages.some((m) => m.role === 'user' && m.text.trim() === x.text.trim() && (!m.ts || m.ts >= x.at - 5000))));
@@ -848,7 +891,8 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
         const b = l.bubbles.length ? [...l.bubbles] : [''];
         b[b.length - 1] += e.text; return { ...l, bubbles: b };
       }); break;
-      case 'step': setRunning(true); setLive((l) => ({
+      case 'tool': case 'tool.done': case 'thought': case 'agent': setRunning(true); setLive((l) => ({ ...l, steps: applyLive(l.steps, e) })); break;
+      case 'step': setRunning(true); setLive((l) => ({ ...l,
         step: e.label, bubbles: l.bubbles.length && l.bubbles[l.bubbles.length - 1].trim() ? [...l.bubbles, ''] : l.bubbles,
       })); break;
       // Read again shortly after: the first read can land before Hermes has stored the reply.
@@ -969,7 +1013,8 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
           {prompts.map((p) => <PromptCard key={p.id} p={p} bot={bot.name} onDone={refresh} onErr={setErr} />)}
           {connection && <ConnectionCard c={connection} bot={bot.name} onErr={setErr} />}
           {running && (
-            <div className="step"><Avatar bot={bot} size={22} working /><span className="shimmer">{live.step ?? 'Thinking'}</span></div>
+            <StepsRow live steps={live.steps} head={<><Avatar bot={bot} size={22} working /><span className="shimmer">{live.step ?? 'Thinking'}</span>
+              {live.steps.length > 0 && <span className="faint steps-count">{live.steps.filter((x) => x.kind === 'tool').length}</span>}</>} />
           )}
         </div>
       </div>
@@ -1169,6 +1214,7 @@ function Bubble({ bot, m, onReact, onReply }: { bot: string; m: ChatMessage; onR
   const [open, setOpen] = useState(false);
   const [picker, setPicker] = useState(false);
   const [copied, setCopied] = useState(false);
+  if (m.role === 'steps') return <StepsRow steps={m.steps ?? []} />;
   if (m.role === 'notice') return m.detail
     ? <details className="notice notice-more"><summary>{m.text}</summary><div className="notice-detail">{m.detail}</div></details>
     : <div className="notice">{m.text}</div>;

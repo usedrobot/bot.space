@@ -11,6 +11,8 @@ import WebSocket from 'ws';
 import type { Config } from './config.js';
 import { mediaPaths, safeName, servable, splitUserImages } from './media.js';
 import { isThread, threadTitle } from './threads.js';
+import { argsPreview, stepLabel, StepsCollector, type Step } from './steps.js';
+export { stepLabel };
 import { compressText, findCommand, helpText, hermesCommandWord, rewindTarget, turnText, undoCount, userTurns } from './commands.js';
 
 const run = promisify(execFile);
@@ -116,9 +118,10 @@ export type Bot = { name: string; title: string; description: string; isDefault:
   last: { role: 'user' | 'assistant'; text: string; ts: number } | null; working: boolean };
 
 export type Reaction = { emoji: string; author: string };
-export type ChatMessage = { id: string; rowId: number | null; role: 'user' | 'assistant' | 'notice'; text: string; ts: number | null; reactions: Reaction[]; images?: string[];
+export type ChatMessage = { id: string; rowId: number | null; role: 'user' | 'assistant' | 'notice' | 'steps'; text: string; ts: number | null; reactions: Reaction[]; images?: string[];
   /** notice: the full text behind the one-line summary (tap to open). */ detail?: string;
-  /** A message another bot sent this one (Bot Mode): that bot's name, shown on the bot side. */ from?: string };
+  /** A message another bot sent this one (Bot Mode): that bot's name, shown on the bot side. */ from?: string;
+  /** steps: the tool calls, thinking and edits of one stretch of a turn. */ steps?: Step[] };
 
 /** An approval or question the bot is waiting on (Hermes `approval.request` / `clarify.request`). */
 export type Prompt = { id: string; kind: 'approval' | 'clarify'; text: string; detail: string; choices: string[];
@@ -140,6 +143,11 @@ export type BotEvent =
   | { type: 'connection'; connection: Connection }
   | { type: 'delta'; text: string }
   | { type: 'step'; label: string }
+  /** A live working step for the folded steps list (alongside `step`, which feeds the one-line label). */
+  | { type: 'tool'; id: string; name: string; label: string; context: string }
+  | { type: 'tool.done'; id: string; secs: number | null }
+  | { type: 'thought'; text: string }
+  | { type: 'agent'; id: string; goal: string; status: string }
   | { type: 'working'; running: boolean }
   | { type: 'complete' }
   | { type: 'prompt'; prompt: Prompt }
@@ -491,6 +499,13 @@ export class Hermes extends EventEmitter {
             this.deadlines.delete(out.id);
           }
           if (out) this.fan(profile, out);
+          // tool.start also feeds the folded steps list (the `step` above keeps the one-line label).
+          if (ev?.type === 'tool.start' && ev.payload?.tool_id) {
+            const p = ev.payload;
+            const name = String(p.name ?? p.tool_name ?? 'tool');
+            this.fan(profile, { type: 'tool', id: String(p.tool_id), name, label: stepLabel(name),
+              context: typeof p.context === 'string' && p.context ? argsPreview(p.context) : argsPreview(p.args ?? p.args_text ?? p.preview) });
+          }
         });
         // Back after a drop: anything said meanwhile was missed, so open chats re-read history.
         if (this.attached.has(profile)) this.fan(profile, { type: 'history.changed' });
@@ -840,20 +855,29 @@ export class Hermes extends EventEmitter {
     await this.assertBot(profile);
     const conn = await this.conn(profile);
     const r = cronOk(await conn.call('cron.manage', { action: 'list', include_disabled: true, profile }));
-    const full = await this.jobPrompts(profile);
-    return ((r.jobs ?? r.rows ?? []) as any[]).map((j) => ({
-      id: String(j.job_id), name: j.name || j.prompt_preview || 'Routine', schedule: j.schedule, enabled: j.enabled !== false,
-      nextRun: j.next_run_at ?? null, lastRun: j.last_run_at ?? null, lastStatus: j.last_status ?? null,
-      prompt: full.get(String(j.job_id)) ?? j.prompt_preview ?? '', promptFull: full.has(String(j.job_id)), deliver: j.deliver ?? null,
-    }));
+    const full = await this.jobStore(profile);
+    return ((r.jobs ?? r.rows ?? []) as any[]).map((j) => {
+      const f = full.get(String(j.job_id));
+      return {
+        id: String(j.job_id), name: j.name || j.prompt_preview || 'Routine', schedule: j.schedule, enabled: j.enabled !== false,
+        nextRun: j.next_run_at ?? null, lastRun: j.last_run_at ?? null, lastStatus: j.last_status ?? null,
+        prompt: f?.prompt ?? j.prompt_preview ?? '', promptFull: typeof f?.prompt === 'string', deliver: j.deliver ?? null,
+        // A pinned model/reasoning; empty = follows the bot.
+        model: f?.model ?? '', provider: f?.provider ?? '', reasoning: f?.reasoning ?? '',
+      };
+    });
   }
 
-  /** Full routine prompts for the edit form (cron.manage list only gives a preview). Read from the bot's own cron store. */
-  private async jobPrompts(profile: string): Promise<Map<string, string>> {
+  /** Each routine's full prompt and pins (cron.manage list only gives a preview). Read from the bot's own cron store. */
+  private async jobStore(profile: string): Promise<Map<string, { prompt?: string; model: string; provider: string; reasoning: string }>> {
     try {
       const d = JSON.parse(await readFile(join(await this.home(profile), 'cron', 'jobs.json'), 'utf8'));
       const jobs: any[] = Array.isArray(d) ? d : Array.isArray(d?.jobs) ? d.jobs : [];
-      return new Map(jobs.filter((j) => j?.id && typeof j.prompt === 'string').map((j) => [String(j.id), j.prompt]));
+      const str = (v: unknown) => (typeof v === 'string' ? v : '');
+      return new Map(jobs.filter((j) => j?.id).map((j) => [String(j.id), {
+        ...(typeof j.prompt === 'string' ? { prompt: j.prompt } : {}),
+        model: str(j.model), provider: str(j.provider), reasoning: str(j.reasoning_effort),
+      }]));
     } catch { return new Map(); }
   }
 
@@ -875,9 +899,12 @@ export class Hermes extends EventEmitter {
    * Edit in place with Hermes's own CLI (the RPC has no update), so the routine keeps its id, history and delivery.
    * Only changed fields are passed, a prompt is never overwritten unless its full text was loaded, and the result is read back.
    */
-  async editRoutine(profile: string, id: string, v: { name: string; schedule: string; prompt: string }) {
+  async editRoutine(profile: string, id: string, v: { name: string; schedule: string; prompt: string; model?: string; provider?: string; reasoning?: string }) {
     const cur = await this.routine(profile, id);
     const args: string[] = [];
+    // Pins: '' clears one (the routine follows the bot again). Model and provider travel together.
+    if (v.model !== undefined && (v.model !== cur.model || (v.provider ?? '') !== cur.provider)) args.push(`--model=${v.model}`, `--provider=${v.model ? v.provider ?? '' : ''}`);
+    if (v.reasoning !== undefined && v.reasoning !== cur.reasoning) args.push(`--reasoning-effort=${v.reasoning}`);
     if (v.name !== cur.name) args.push(`--name=${v.name}`);
     if (v.schedule !== cur.schedule) args.push(`--schedule=${v.schedule}`);
     if (v.prompt !== cur.prompt.trim()) {
@@ -894,7 +921,9 @@ export class Hermes extends EventEmitter {
     const after = await this.routine(profile, id);
     if ((args.some((a) => a.startsWith('--name=')) && after.name !== v.name)
       || (args.some((a) => a.startsWith('--schedule=')) && after.schedule === cur.schedule)
-      || (args.some((a) => a.startsWith('--prompt=')) && after.prompt.trim() !== v.prompt)) {
+      || (args.some((a) => a.startsWith('--prompt=')) && after.prompt.trim() !== v.prompt)
+      || (args.some((a) => a.startsWith('--model=')) && after.model !== v.model)
+      || (args.some((a) => a.startsWith('--reasoning-effort=')) && after.reasoning !== v.reasoning)) {
       throw new RpcError(400, "Hermes didn't take that change. Check the schedule and try again.");
     }
   }
@@ -1169,6 +1198,15 @@ function mapEvent(ev: any): BotEvent | null {
     case 'message.start': return { type: 'working', running: true };
     case 'message.complete': return { type: 'complete' };
     case 'tool.start': return { type: 'step', label: stepLabel(p.tool_name ?? p.name ?? '') };
+    // Edits show from history once the turn ends (inline_diff is terminal-rendered text).
+    case 'tool.complete': return p.tool_id ? { type: 'tool.done', id: String(p.tool_id), secs: typeof p.duration_s === 'number' ? p.duration_s : null } : null;
+    case 'reasoning.delta': case 'thinking.delta': {
+      const text = p.text ?? p.delta ?? p.content;
+      return typeof text === 'string' && text ? { type: 'thought', text } : null;
+    }
+    case 'subagent.start': case 'subagent.complete': return {
+      type: 'agent', id: String(p.subagent_id ?? p.delegation_id ?? `${p.goal}:${p.task_index}`), goal: String(p.goal ?? '').slice(0, 300),
+      status: ev.type === 'subagent.start' ? 'running' : String(p.status ?? 'done') };
     case 'approval.request': case 'clarify.request': {
       const prompt = toPrompt({ ...p, kind: ev.type.startsWith('approval') ? 'approval' : 'clarify' });
       return prompt ? { type: 'prompt', prompt } : null;
@@ -1224,16 +1262,6 @@ function listPrompts(raw: unknown): Prompt[] {
   return rows.map(toPrompt).filter((x): x is Prompt => !!x);
 }
 
-const STEP_WORDS: Record<string, string> = {
-  message_agent: 'Checking with a teammate', web_search: 'Searching the web', web_extract: 'Reading a page',
-  terminal: 'Running a command', read_file: 'Reading files', write_file: 'Writing a file', patch: 'Editing a file',
-  search_files: 'Searching files', browser_navigate: 'Opening a page', execute_code: 'Running code',
-  memory: 'Checking notes', session_search: 'Looking back through chats', delegate_task: 'Handing off a task',
-  todo: 'Updating the plan', process: 'Checking a background job', image_generate: 'Making an image',
-};
-export function stepLabel(tool: string): string {
-  return STEP_WORDS[tool] ?? (tool ? tool.replace(/[_.]/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) : 'Working');
-}
 
 const CRON_OUTPUT = /^\s*\[Cronjob "([^"\]]{1,120})" output[^\]]*\]\s*/;
 // Hermes Bot Mode stamps the sender on a bot-to-bot delivery (tools/bot_live_delivery.py).
@@ -1243,13 +1271,22 @@ const short = (s: string, n = 140) => (s.length > n ? `${s.slice(0, n - 1).trimE
 
 export function toMessages(rows: any[]): ChatMessage[] {
   const out: ChatMessage[] = [];
+  // Tool calls and thinking between two visible rows fold into one "N steps" row before the next one.
+  const steps = new StepsCollector();
+  const flush = () => {
+    const s = steps.take();
+    if (s) out.push({ id: `steps${out.length}`, rowId: null, role: 'steps', text: '', ts: s.ts, reactions: [], steps: s.steps });
+  };
   for (const m of rows) {
+    const ts = typeof m.timestamp === 'number' ? m.timestamp * 1000 : null;
+    if (m.role === 'tool') { steps.tool(m, ts); continue; }
     const text = typeof m.content === 'string' ? m.content : Array.isArray(m.content)
       ? m.content.filter((x: any) => x?.type === 'text').map((x: any) => x.text).join('\n') : '';
+    if (m.role === 'assistant' && m.display_kind !== 'hidden') steps.assistant(m, ts);
     if (!text.trim() || m.display_kind === 'hidden') continue;
+    flush();
     const row = typeof m.row_id === 'number' ? m.row_id : typeof m.id === 'number' ? m.id : null;
     const id = String(row ?? m.message_uid ?? out.length);
-    const ts = typeof m.timestamp === 'number' ? m.timestamp * 1000 : null;
     const meta = typeof m.display_metadata === 'object' && m.display_metadata ? m.display_metadata : {};
     const reactions = Array.isArray(meta.reactions)
       ? meta.reactions.filter((r: any) => r && typeof r.emoji === 'string').map((r: any) => ({ emoji: r.emoji, author: String(r.author ?? 'user') }))
@@ -1290,6 +1327,7 @@ export function toMessages(rows: any[]): ChatMessage[] {
       out.push({ id, rowId: row, role: m.role, text, ts, reactions });
     }
   }
+  flush();
   return out;
 }
 

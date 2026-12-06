@@ -6,13 +6,14 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { loadConfig } from './config.js';
 import { LoginLimiter, Sessions, sameEmail, verifyPassword } from './auth.js';
 import { Hermes, type BotEvent } from './hermes.js';
 import { getBrief, listBriefs, saveBrief } from './briefs.js';
 import { Seen } from './seen.js';
 import { Push } from './push.js';
+import { answersRoutine, cli, isJobId, Mutes, parseRuns, RunNowJobs } from './routines.js';
 import { AREAS, listFiles, open, resolveFile, type Area } from './library.js';
 import { basename } from 'node:path';
 import { COMMANDS, findCommand } from './commands.js';
@@ -32,6 +33,8 @@ const sessions = new Sessions(cfg.sessionTtlMs, cfg.sessionsFile);
 const limiter = new LoginLimiter();
 const hermes = new Hermes(cfg);
 const seen = new Seen(cfg.seenFile);
+const mutes = new Mutes(join(dirname(cfg.seenFile), 'muted-routines.json'));
+const runNow = new RunNowJobs(cfg.hermesBin);
 // VAPID subject is generic on purpose: it goes to the push service, which needn't learn the tailnet name.
 const push = new Push(cfg.pushKeyFile, cfg.pushSubsFile, 'https://bot.space.invalid');
 const system = new System(cfg.hermesBin, (job) => {
@@ -81,14 +84,25 @@ function roomParam(req: FastifyRequest, reply: FastifyReply): string | null {
   return id;
 }
 /** Routine fields as the edit form sends them. */
-function routineBody(body: any): { name: string; schedule: string; prompt: string } | string {
+const REASONING = new Set(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+function routineBody(body: any): { name: string; schedule: string; prompt: string; model?: string; provider?: string; reasoning?: string } | string {
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
   const schedule = typeof body?.schedule === 'string' ? body.schedule.trim() : '';
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!name || name.length > 80) return 'name: 1 to 80 characters';
   if (!schedule || schedule.length > 100 || /[\n\r]/.test(schedule)) return 'pick when it runs';
   if (!prompt || prompt.length > 8000) return 'say what it should do (up to 8000 characters)';
-  return { name, schedule, prompt };
+  const pins: { model?: string; provider?: string; reasoning?: string } = {};
+  for (const k of ['model', 'provider'] as const) {
+    if (body?.[k] === undefined) continue;
+    if (typeof body[k] !== 'string' || !/^[\w./:@+-]{0,120}$/.test(body[k])) return `${k}: not a model name`;
+    pins[k] = body[k];
+  }
+  if (body?.reasoning !== undefined) {
+    if (typeof body.reasoning !== 'string' || !REASONING.has(body.reasoning)) return 'reasoning: pick a level';
+    pins.reasoning = body.reasoning;
+  }
+  return { name, schedule, prompt, ...pins };
 }
 function botParam(req: FastifyRequest, reply: FastifyReply): string | null {
   const bot = (req.params as { bot?: string }).bot ?? '';
@@ -423,7 +437,27 @@ app.post('/api/bots/:bot/attach', { preHandler: guard, bodyLimit: 36 * 1024 * 10
 
 app.get('/api/bots/:bot/routines', { preHandler: guard }, async (req, reply) => {
   const bot = botParam(req, reply); if (!bot) return;
-  try { return { routines: await hermes.routines(bot) }; } catch (e) { return fail(reply, e); }
+  try {
+    const routines = (await hermes.routines(bot)).map((r) => ({ ...r, muted: mutes.has(bot, r.id), run: runNow.get(bot, r.id) }));
+    return { routines };
+  } catch (e) { return fail(reply, e); }
+});
+
+// Models a routine can be pinned to: the bot's own provider only (others may list but not be connected for it).
+app.get('/api/bots/:bot/routine-models', { preHandler: guard }, async (req, reply) => {
+  const bot = botParam(req, reply); if (!bot) return;
+  try {
+    const c = await hermes.models(bot);
+    const p = c.providers.find((x) => x.current) ?? c.providers.find((x) => x.slug === c.provider);
+    return { model: c.model, provider: p?.slug ?? c.provider, models: p?.models ?? [] };
+  } catch (e) { return fail(reply, e); }
+});
+
+app.get('/api/bots/:bot/routines/:rid/runs', { preHandler: guard }, async (req, reply) => {
+  const bot = botParam(req, reply); if (!bot) return;
+  const { rid } = req.params as { rid: string };
+  if (!isJobId(rid)) return reply.code(404).send({ error: 'no such routine' });
+  try { return { runs: parseRuns(await cli(cfg.hermesBin, ['-p', bot, 'cron', 'runs', rid, '--limit', '20'], 60_000)) }; } catch (e) { return fail(reply, e); }
 });
 
 app.post('/api/bots/:bot/routines', { preHandler: guard }, async (req, reply) => {
@@ -436,7 +470,16 @@ app.put('/api/bots/:bot/routines/:rid', { preHandler: guard }, async (req, reply
   const bot = botParam(req, reply); if (!bot) return;
   const rid = (req.params as { rid: string }).rid;
   const v = routineBody(req.body); if (typeof v === 'string') return reply.code(400).send({ error: v });
-  try { await hermes.editRoutine(bot, rid, v); req.log.info({ bot, routine: rid }, 'routine edited'); return { ok: true }; } catch (e) { return fail(reply, e); }
+  try {
+    const cur = (await hermes.routines(bot)).find((r) => r.id === rid);
+    if (v.model && v.model !== cur?.model) {
+      // A new pin: only a model of the bot's own provider (what the picker offers).
+      const c = await hermes.models(bot);
+      const p = c.providers.find((x) => x.current) ?? c.providers.find((x) => x.slug === c.provider);
+      if (!p || p.slug !== v.provider || !p.models.includes(v.model)) return reply.code(400).send({ error: "Pick one of this bot's own models." });
+    }
+    await hermes.editRoutine(bot, rid, v); req.log.info({ bot, routine: rid }, 'routine edited'); return { ok: true };
+  } catch (e) { return fail(reply, e); }
 });
 
 app.post('/api/bots/:bot/routines/:rid/:op', { preHandler: guard }, async (req, reply) => {
@@ -445,6 +488,8 @@ app.post('/api/bots/:bot/routines/:rid/:op', { preHandler: guard }, async (req, 
   try {
     if (op === 'pause' || op === 'resume') await hermes.pauseRoutine(bot, rid, op === 'pause');
     else if (op === 'remove') await hermes.removeRoutine(bot, rid);
+    else if (op === 'run') { await hermes.routines(bot).then((rs) => { if (!rs.some((r) => r.id === rid)) throw Object.assign(new Error('no such routine'), { code: 404 }); }); runNow.start(bot, rid); }
+    else if (op === 'mute' || op === 'unmute') { if (!isJobId(rid)) return reply.code(404).send({ error: 'no such routine' }); mutes.set(bot, rid, op === 'mute'); }
     else return reply.code(404).send({ error: 'not found' });
     req.log.info({ bot, routine: rid, op }, 'routine changed');
     return { ok: true };
@@ -474,6 +519,14 @@ app.post('/api/push/unsubscribe', { preHandler: guard }, async (req) => {
 // visible chat marks itself seen as the reply lands, so nothing buzzes while you're watching.
 // One buzz per unseen stretch: further replies before the user looks stay quiet; a question always buzzes.
 const owed = new Map<string, { why: 'reply' | 'ask'; at: number }>();
+/** Is the newest reply a muted routine's result (or the bot answering one)? Questions always buzz. */
+async function mutedReply(bot: string): Promise<boolean> {
+  try {
+    const name = answersRoutine((await hermes.history(bot)).messages);
+    if (!name) return false;
+    return (await hermes.routines(bot)).some((r) => r.name === name && mutes.has(bot, r.id));
+  } catch { return false; }
+}
 const buzzed = new Map<string, number>();
 hermes.on('attention', (bot: string, why: 'reply' | 'ask') => {
   if (!push.count) return;
@@ -486,6 +539,7 @@ hermes.on('attention', (bot: string, why: 'reply' | 'ask') => {
     const lastSeen = seen.get(`bot:${bot}`);
     if (lastSeen >= at) return;
     if (why === 'reply' && (buzzed.get(bot) ?? 0) > lastSeen) return;
+    if (why === 'reply' && await mutedReply(bot)) return;
     buzzed.set(bot, Date.now());
     const title = (await hermes.bots().catch(() => [])).find((b) => b.name === bot)?.title ?? bot;
     await push.send({ title, body: why === 'ask' ? 'Needs your answer' : 'Replied', bot, tag: `bot:${bot}` },

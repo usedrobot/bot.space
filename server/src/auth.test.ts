@@ -43,7 +43,7 @@ test('limiter blocks after 5 fails', () => {
   l.clear('ip'); assert.ok(!l.blocked('ip'));
 });
 
-test('history mapping hides empties and marks process notices', () => {
+test('history mapping hides empties, folds tool rows into steps and marks process notices', () => {
   const out = toMessages([
     { id: 1, role: 'user', content: 'hi' },
     { id: 2, role: 'assistant', content: '' },
@@ -51,6 +51,6 @@ test('history mapping hides empties and marks process notices', () => {
     { id: 4, role: 'user', content: 'done', display_kind: 'process_complete' },
     { id: 5, role: 'assistant', content: [{ type: 'text', text: 'yo' }] },
   ]);
-  assert.deepEqual(out.map((m) => m.role), ['user', 'notice', 'assistant']);
+  assert.deepEqual(out.map((m) => m.role), ['user', 'steps', 'notice', 'assistant']);
   assert.equal(stepLabel('web_search'), 'Searching the web');
 });

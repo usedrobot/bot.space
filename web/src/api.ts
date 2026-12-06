@@ -2,14 +2,24 @@ export type Bot = { name: string; title: string; description: string; isDefault:
   shape: string | null; color: string | null; unread: boolean;
   last: { role: 'user' | 'assistant'; text: string; ts: number } | null; working: boolean };
 export type Reaction = { emoji: string; author: string };
-export type ChatMessage = { id: string; rowId: number | null; role: 'user' | 'assistant' | 'notice'; text: string; ts: number | null; reactions: Reaction[]; images?: string[];
+export type Diff = { file: string; add: number; del: number; text: string; cut: boolean };
+export type Step =
+  | { kind: 'tool'; name: string; label: string; context: string; diff?: Diff; secs?: number; done?: boolean; id?: string }
+  | { kind: 'thought'; text: string }
+  | { kind: 'agent'; goal: string; status: string; id?: string };
+export type ChatMessage = { id: string; rowId: number | null; role: 'user' | 'assistant' | 'notice' | 'steps'; text: string; ts: number | null; reactions: Reaction[]; images?: string[];
   /** notice: the full text behind the one-line summary (tap to open). */ detail?: string;
-  /** A message another bot sent this one (Bot Mode): that bot's name, shown on the bot side. */ from?: string };
+  /** A message another bot sent this one (Bot Mode): that bot's name, shown on the bot side. */ from?: string;
+  /** steps: the tool calls, thinking and edits of one stretch of a turn. */ steps?: Step[] };
 export type Attached = { kind: 'image' | 'file'; name: string; path: string; mime?: string; ref: string };
 export type StagedImage = { path: string; mime: string };
 export type Routine = { id: string; name: string; schedule: string; enabled: boolean; nextRun: string | null; lastRun: string | null; lastStatus: string | null;
-  prompt: string; promptFull: boolean; deliver: string | null };
-export type RoutineInput = { name: string; schedule: string; prompt: string };
+  prompt: string; promptFull: boolean; deliver: string | null;
+  /** Pins ('' = follows the bot), whether its results buzz, and a Run now in progress. */
+  model: string; provider: string; reasoning: string; muted: boolean;
+  run: { state: 'running' | 'done' | 'failed'; started: number; finished: number | null; error: string | null } | null };
+export type RoutineInput = { name: string; schedule: string; prompt: string; model?: string; provider?: string; reasoning?: string };
+export type RoutineRun = { id: string; status: string; source: string; at: string };
 export type GroupMember = { id: string; profile: string; handle: string; name: string };
 export type Group = { id: string; name: string; updatedAt: number; members: GroupMember[]; unread?: boolean };
 export type RoomEvent =
@@ -40,6 +50,10 @@ export type BotEvent =
   | { type: 'hello' }
   | { type: 'delta'; text: string }
   | { type: 'step'; label: string }
+  | { type: 'tool'; id: string; name: string; label: string; context: string }
+  | { type: 'tool.done'; id: string; secs: number | null }
+  | { type: 'thought'; text: string }
+  | { type: 'agent'; id: string; goal: string; status: string }
   | { type: 'working'; running: boolean }
   | { type: 'complete' }
   | { type: 'prompt'; prompt: Prompt }
@@ -112,7 +126,9 @@ export const api = {
   seen: (bot: string) => req(`/api/bots/${bot}/seen`, { method: 'POST', json: {} }),
   addRoutine: (bot: string, r: RoutineInput) => req<{ id: string }>(`/api/bots/${bot}/routines`, { method: 'POST', json: r }),
   editRoutine: (bot: string, id: string, r: RoutineInput) => req(`/api/bots/${bot}/routines/${encodeURIComponent(id)}`, { method: 'PUT', json: r }),
-  routineOp: (bot: string, id: string, op: 'pause' | 'resume' | 'remove') => req(`/api/bots/${bot}/routines/${encodeURIComponent(id)}/${op}`, { method: 'POST', json: {} }),
+  routineRuns: (bot: string, id: string) => req<{ runs: RoutineRun[] }>(`/api/bots/${bot}/routines/${encodeURIComponent(id)}/runs`).then((r) => r.runs),
+  routineModels: (bot: string) => req<{ model: string; provider: string; models: string[] }>(`/api/bots/${bot}/routine-models`),
+  routineOp: (bot: string, id: string, op: 'pause' | 'resume' | 'remove' | 'run' | 'mute' | 'unmute') => req(`/api/bots/${bot}/routines/${encodeURIComponent(id)}/${op}`, { method: 'POST', json: {} }),
   groups: () => req<{ groups: Group[] }>('/api/groups').then((r) => r.groups),
   createGroup: (name: string, bots: string[]) => req<Group>('/api/groups', { method: 'POST', json: { name, bots } }),
   groupLog: (id: string, since: number) => req<GroupLog>(`/api/groups/${encodeURIComponent(id)}?since=${since}`),

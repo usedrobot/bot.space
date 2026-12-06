@@ -2,28 +2,15 @@
 // (quiet top bar with Download PDF /
 // Copy link / theme, reading column, title + one-line summary, "On this page" from ## headings).
 import { Children, isValidElement, useEffect, useMemo, useState, type ReactNode } from 'react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { Md } from './Md';
 import { api, SignedOut, type SavedBrief } from './api';
 import { firstImage, headings, mediaLinks, slug, splitBriefs, type Brief } from './brief-format';
+export { Md };
 import { BotFace } from './BotFace';
 import { currentTheme, toggleTheme } from './theme';
 
 const text = (n: ReactNode): string =>
   Children.toArray(n).map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : isValidElement(c) ? text((c.props as any).children) : '')).join('');
-
-/** Markdown as bot.space renders it: GFM, links open in a new tab, optional ## anchors for a brief page. */
-export function Md({ children, anchors }: { children: string; anchors?: boolean }) {
-  return (
-    <Markdown remarkPlugins={[remarkGfm]} components={{
-      a: ({ node, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} />,
-      // A photo a bot sent (MEDIA line): shown inline, tap opens it full size.
-      img: ({ node, src, alt }) => <a className="chat-img" href={src} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
-        <img src={src} alt={alt ?? ''} loading="lazy" /></a>,
-      ...(anchors ? { h2: ({ node, children: c, ...p }) => <h2 {...p} id={slug(text(c))}>{c}</h2> } : {}),
-    }}>{children}</Markdown>
-  );
-}
 
 /** A bot reply: Markdown, with any ```brief block shown as a card. */
 export function Reply({ text: t, bot, ts }: { text: string; bot: string; ts?: number | null }) {
