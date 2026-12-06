@@ -47,6 +47,18 @@ Settings come from `~/.config/bot.space/env` (or the file named by `BOTSPACE_ENV
 
 To keep it running, use whatever service manager your OS has (launchd, systemd) to run `node server/dist/index.js` from the `server/` folder.
 
+### Voice calls (optional)
+
+The phone button in a bot's chat starts a voice call, and its Schedule tab sets one up for later. Calls use Google's [Gemini Live](https://ai.google.dev/) (model `gemini-4-live`). You talk to a Gemini voice, and it hands anything that needs real work to the bot's own chat as a `(voice) …` message, then reads the bot's answer back to you. The voice can't approve anything for the bot.
+
+What calls need:
+
+- **A Gemini API key** in `~/.hermes/.env`, as `GEMINI_API_KEY=…` or `GOOGLE_API_KEY=…`. bot.space reads it from there on every call, so a new key works without a restart. The key stays on the server: each call connection gets its own single-use token. Calls are billed to that key's Google account. Without a key, Start call says so.
+- **HTTPS.** Browsers only allow the microphone on a secure page. Tailscale Serve covers this; a plain `http://` address doesn't.
+- **Notifications on**, for scheduled calls. At the set time, bot.space sends a notification with a Start call button. On iPhone, which shows no notification buttons, tapping the notification opens the call. Either way, one more tap starts the audio, because browsers only open the mic after a tap.
+
+What you say, and the bot answers that get read back, pass through Google. Your files and the bot's tools stay on your machine. Calls end after 30 minutes.
+
 ### Briefs skill
 
 `hermes/skills/bot-space-brief/` is a Hermes skill that teaches bots the brief format. Copy it into `~/.hermes/skills/`, and into each profile's `skills/` folder.
