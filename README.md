@@ -59,9 +59,9 @@ What calls need:
 
 What you say, and the bot answers that get read back, pass through Google. Your files and the bot's tools stay on your machine. Calls end after 30 minutes.
 
-### Briefs skill
+### What your bots know about bot.space
 
-`hermes/skills/bot-space-brief/` is a Hermes skill that teaches bots the brief format. Copy it into `~/.hermes/skills/`, and into each profile's `skills/` folder.
+`hermes/skills/` holds two Hermes skills: `bot-space` tells a bot what the app is and what you can do in it (calls, routines, threads and the rest), so it can answer "can I call you?", and how to answer a `(voice)` request; `bot-space-brief` teaches the brief format. The server installs both on every start, into `~/.hermes/skills/` and each profile's `skills/` folder (set `BOTSPACE_HERMES_HOME` if Hermes lives elsewhere), and again after Add Bot. It writes only files that differ, so an update to bot.space updates the skills too. Don't edit the installed copies: they're overwritten on the next start.
 
 ## Develop
 

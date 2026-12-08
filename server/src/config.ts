@@ -24,6 +24,8 @@ export function loadConfig() {
     passwordHash: env.BOTSPACE_PASSWORD_HASH ?? '',
     hermesBase: env.BOTSPACE_HERMES_BASE ?? 'http://127.0.0.1:9120',
     hermesBin: env.BOTSPACE_HERMES_BIN ?? join(homedir(), '.local', 'bin', 'hermes'),
+    /** Hermes's home folder: bot.space keeps its own skills (hermes/skills/) installed in it and each profile. */
+    hermesHome: env.BOTSPACE_HERMES_HOME ?? join(homedir(), '.hermes'),
     /** Hermes's gateway start ledger (one epoch-seconds line per start): the Live view's incident sign. */
     gatewayStarts: env.BOTSPACE_GATEWAY_STARTS ?? join(homedir(), '.hermes', 'gateway-starts.log'),
     /** The one browser origin allowed to mutate (the Tailscale Serve URL); unset in dev = same-origin only. */

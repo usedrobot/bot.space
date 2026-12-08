@@ -23,6 +23,7 @@ import { parseUsage } from './usage.js';
 import { safeName } from './media.js';
 import { System, type SystemOp } from './system.js';
 import { readIncidents } from './live.js';
+import { installSkills } from './skills.js';
 
 const cfg = loadConfig();
 if (!cfg.email || !cfg.passwordHash) {
@@ -208,6 +209,7 @@ app.post('/api/bots', { preHandler: guard }, async (req, reply) => {
   try {
     const name = await hermes.createBot(title.trim(), ((description as string) ?? '').trim(), { shape: shape as string | undefined, color: color as string | undefined });
     req.log.info({ bot: name }, 'bot created');
+    await syncSkills();
     return { name };
   } catch (e: any) {
     // Hermes refusals (e.g. a reserved name) are worth showing; transport failures stay generic.
@@ -761,6 +763,15 @@ if (existsSync(cfg.webDist)) {
   });
 }
 
+/** Keep bot.space's own skills on every bot, so each one knows the app it's used in (see server/src/skills.ts). */
+async function syncSkills() {
+  try {
+    const written = await installSkills(cfg.hermesHome);
+    if (written.length) app.log.info({ files: written }, 'bot.space skills installed');
+  } catch (e) { app.log.warn({ err: e instanceof Error ? e.message : e }, 'bot.space skills not installed'); }
+}
+
 await app.listen({ host: cfg.host, port: cfg.port });
+await syncSkills();
 hermes.keepAttached((msg, err) => app.log.warn({ err: err instanceof Error ? err.message : err }, msg));
 app.log.info(`bot.space on http://${cfg.host}:${cfg.port} (web: ${existsSync(join(cfg.webDist, 'index.html')) ? 'yes' : 'no'})`);
