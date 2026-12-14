@@ -93,6 +93,7 @@ export type ScheduledCall = { id: string; bot: string; at: number; note: string 
 export const api = {
   callToken: (bot: string, handle?: string) => req<CallToken>(`/api/bots/${bot}/call/token`, { method: 'POST', json: handle ? { handle } : {} }),
   callAsk: (bot: string, request: string, heard: string) => req<AskState & { id: string }>(`/api/bots/${bot}/call/ask`, { method: 'POST', json: { request, heard } }),
+  callLog: (bot: string, log: unknown) => fetch(`/api/bots/${bot}/call/log`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify(log) }).catch(() => undefined),
   callAskState: (bot: string, id: string) => req<AskState>(`/api/bots/${bot}/call/ask/${encodeURIComponent(id)}`),
   calls: () => req<{ calls: ScheduledCall[]; devices: number; voice: boolean }>('/api/calls'),
   scheduleCall: (bot: string, at: number, note: string) => req<ScheduledCall>('/api/calls', { method: 'POST', json: { bot, at, note } }),

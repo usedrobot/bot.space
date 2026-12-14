@@ -49,6 +49,8 @@ export function CallSheet({ bot, face, onClose, onOut }: { bot: Bot; face: React
           <div className="call-acts">
             {inCall ? <>
               <button className="ghost" onClick={() => call.current?.setMuted(!view.muted)} aria-pressed={view.muted}>{view.muted ? 'Unmute' : 'Mute'}</button>
+              <button className="ghost" onClick={() => call.current?.setRoute(view.route === 'direct' ? 'element' : 'direct')}
+                title="Switch how the voice is played. Try it if you see the words but hear nothing (e.g. Android Auto).">Sound {view.route === 'direct' ? '1' : '2'}</button>
               <button className="call-end" onClick={() => void call.current?.end()}>End call</button>
             </> : <>
               <button className="ghost" onClick={onClose}>Close</button>

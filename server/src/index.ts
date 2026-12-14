@@ -5,7 +5,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { loadConfig } from './config.js';
@@ -539,6 +539,21 @@ app.get('/api/bots/:bot/call/ask/:id', { preHandler: guard }, async (req, reply)
   const bot = botParam(req, reply); if (!bot) return;
   const r = asks.get(bot, (req.params as { id: string }).id);
   return r ?? reply.code(404).send({ error: 'no such request' });
+});
+
+// What the phone saw during a call (audio state, devices, counts), for fixing calls that go silent.
+// Audio itself runs phone ↔ Google, so this is the only record of it. Keeps the last 20 calls.
+const callLogs = join(dirname(cfg.seenFile), 'call-logs');
+app.post('/api/bots/:bot/call/log', { preHandler: guard, bodyLimit: 128 * 1024 }, async (req, reply) => {
+  const bot = botParam(req, reply); if (!bot) return;
+  try {
+    await mkdir(callLogs, { recursive: true });
+    await writeFile(join(callLogs, `${Date.now()}-${bot}.json`), JSON.stringify(req.body, null, 1));
+    const old = (await readdir(callLogs)).filter((f) => f.endsWith('.json')).sort().slice(0, -20);
+    for (const f of old) await rm(join(callLogs, f), { force: true });
+    req.log.info({ bot }, 'call log');
+    return { ok: true };
+  } catch (e) { return fail(reply, e); }
 });
 
 // Scheduled calls: at the time, a notification with a Start call button.
