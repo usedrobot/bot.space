@@ -35,9 +35,6 @@ rather than guessing.
   waiting items collect in "Needs you" on the home screen.
 - **Notifications.** Settings → Notifications, per device. A reply or question the user hasn't seen
   sends a push notification. On iPhone this needs the app added to the Home Screen.
-- **Usage.** Settings → Usage shows plan limits when the provider reports them (ChatGPT plan,
-  Anthropic, OpenRouter). Other providers, like Gemini, show the default bot's current chat instead:
-  context window used, tokens and API calls.
 - **Slash commands.** Typing `/` shows the command menu (new session, model, and others).
 - **Live view.** All the bots in one room: who's working, asleep, or waiting on the user.
 - **Add bot.** The user can create a new bot with a name and a one-line job; it starts as a copy of

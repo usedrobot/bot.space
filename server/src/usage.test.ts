@@ -15,12 +15,3 @@ test('unknown lines pass through; no block means nothing', () => {
   assert.deepEqual(parseUsage('📈 **Account limits**\nSomething new: 3 credits').other, ['Something new: 3 credits']);
   assert.deepEqual(parseUsage('no limits here'), { provider: null, limits: [], other: [] });
 });
-
-test('no account limits (Gemini): falls back to the session block', () => {
-  const g = '📊 **Session Token Usage**\nModel: `gemini-4-neon`\nInput tokens: 174,806\nOutput tokens: 3,588\nTotal: 1,297,273\nAPI calls: 8\nContext: 167,175 / 1,048,576 (16%)\nPrompt cache: live, 29m 53s left (until 08:33)\n\n🧩 **Context breakdown** _(estimated)_\n• System prompt: ~4,802 (~3%)';
-  const u = parseUsage(g);
-  assert.equal(u.provider, 'gemini-4-neon · this chat');
-  assert.deepEqual(u.limits, [{ name: 'Context (167,175 of 1,048,576)', usedPct: 16, resets: null }]);
-  assert.deepEqual(u.other.slice(0, 3), ['Input tokens: 174,806', 'Output tokens: 3,588', 'API calls: 8']);
-  assert.equal(u.other.length, 4);
-});

@@ -1518,7 +1518,7 @@ function AppLogo({ app, slug }: { app?: CatalogApp; slug: string }) {
     : <span className="apps-logo letter" aria-hidden>{(app?.name ?? slug).slice(0, 1).toUpperCase()}</span>;
 }
 
-/** Plan limits from Hermes's /usage (account-wide): one bar per limit. With no plan limits (Gemini), the default bot's context window. */
+/** Plan limits from Hermes's /usage (account-wide): one bar per limit. */
 function UsageRow({ usage }: { usage: Usage | null | 'failed' }) {
   if (usage === 'failed') return <div className="settings-row usage-row"><span>Usage<small>Couldn’t read usage right now.</small></span></div>;
   if (!usage) return <div className="settings-row usage-row"><span>Usage<small>Checking…</small></span></div>;
