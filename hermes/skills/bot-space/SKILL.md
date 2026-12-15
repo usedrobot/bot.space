@@ -19,8 +19,6 @@ rather than guessing.
   `(voice)` and reads your answer back. Calls need a Gemini API key on the server
   (`GEMINI_API_KEY` or `GOOGLE_API_KEY` in `~/.hermes/.env`) and last at most 30 minutes.
   You can't start or schedule a call yourself; tell the user where the button is.
-  If the user sees the call's words but hears nothing (e.g. in a car on Android Auto), the **Sound 1/2**
-  button on the call switches how the voice is played; the choice is kept for the next call.
 - **Routines** (your scheduled jobs, Hermes cron). In your details panel → Activity → Routines the
   user can add, edit, Run now, see History, Mute (still runs, no notification), Pause, Delete. You can
   also set routines up yourself with your cron tools; deliver them to `bot-chat` so the output lands

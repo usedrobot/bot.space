@@ -6,20 +6,13 @@ import { fromBase64, fromPcm16, pcmRate, Resampler, toBase64, toPcm16 } from './
 
 export type CallStatus = 'connecting' | 'live' | 'reconnecting' | 'ended';
 export type CallLine = { who: 'you' | 'bot' | 'note'; text: string };
-/** How the bot's voice is played: straight from the audio context, or through an <audio> element (a different
- *  route on Android, tried for Android Auto, where the direct route went silent on 2026-12-14). */
-export type CallRoute = 'direct' | 'element';
-export type CallView = { status: CallStatus; speaking: boolean; muted: boolean; asking: boolean; lines: CallLine[]; error: string | null; started: number; route: CallRoute };
-const ROUTE_KEY = 'botspace.callRoute';
+export type CallView = { status: CallStatus; speaking: boolean; muted: boolean; asking: boolean; lines: CallLine[]; error: string | null; started: number };
 
 const MAX_CALL_MS = 30 * 60_000;
 const CHUNK = 1600; // 100 ms of 16 kHz audio
 
 export class LiveCall {
-  view: CallView = { status: 'connecting', speaking: false, muted: false, asking: false, lines: [], error: null, started: Date.now(),
-    route: localStorage.getItem(ROUTE_KEY) === 'element' ? 'element' : 'direct' };
-  private out: AudioNode | null = null;
-  private el: HTMLAudioElement | null = null;
+  view: CallView = { status: 'connecting', speaking: false, muted: false, asking: false, lines: [], error: null, started: Date.now() };
   // The call log: audio goes phone ↔ Google, so this is the only record of what the phone did. Sent at the end.
   private diag = { events: [] as [number, string][], chunksIn: 0, secondsIn: 0, interrupted: 0, chunksOut: 0, snap: null as ReturnType<typeof setInterval> | null };
   private note(e: string) { if (this.diag.events.length < 250) this.diag.events.push([Date.now() - this.view.started, e.slice(0, 300)]); }
@@ -55,7 +48,6 @@ export class LiveCall {
       const ctx = this.ctx;
       ctx.onstatechange = () => this.note(`ctx ${ctx.state}`);
       await ctx.resume();
-      this.applyRoute(this.view.route);
       this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
       const track = this.mic.getAudioTracks()[0];
       if (track) {
@@ -66,7 +58,7 @@ export class LiveCall {
       void this.devices('start');
       navigator.mediaDevices.addEventListener('devicechange', this.onDevices);
       document.addEventListener('visibilitychange', this.onVisible);
-      this.diag.snap = setInterval(() => this.note(`snap ctx=${ctx.state} t=${ctx.currentTime.toFixed(1)} playAt=${this.playAt.toFixed(1)} queued=${this.sources.size} el=${this.el ? (this.el.paused ? 'paused' : 'playing') : '-'} hidden=${document.hidden}`), 5000);
+      this.diag.snap = setInterval(() => this.note(`snap ctx=${ctx.state} t=${ctx.currentTime.toFixed(1)} playAt=${this.playAt.toFixed(1)} queued=${this.sources.size} hidden=${document.hidden}`), 5000);
       await this.ctx.audioWorklet.addModule('/mic-worklet.js');
       const src = this.ctx.createMediaStreamSource(this.mic);
       this.node = new AudioWorkletNode(this.ctx, 'mic-tap');
@@ -176,7 +168,7 @@ export class LiveCall {
     const buf = this.ctx.createBuffer(1, f.length, pcmRate(mime));
     buf.getChannelData(0).set(f);
     const src = this.ctx.createBufferSource();
-    src.buffer = buf; src.connect(this.out ?? this.ctx.destination);
+    src.buffer = buf; src.connect(this.ctx.destination);
     this.diag.chunksIn++; this.diag.secondsIn += buf.duration;
     this.playAt = Math.max(this.playAt, this.ctx.currentTime + 0.05);
     src.start(this.playAt);
@@ -203,29 +195,6 @@ export class LiveCall {
     } catch (e: any) { this.note(`devices failed ${e?.message}`); }
   }
 
-  /** Switch how the bot's voice is played (see CallRoute). Remembered for the next call. */
-  setRoute(route: CallRoute) {
-    localStorage.setItem(ROUTE_KEY, route);
-    this.applyRoute(route);
-    this.set({ route });
-  }
-
-  private applyRoute(route: CallRoute) {
-    if (!this.ctx) return;
-    this.note(`route ${route}`);
-    if (route === 'element') {
-      const dest = this.ctx.createMediaStreamDestination();
-      this.el?.pause();
-      this.el = new Audio();
-      this.el.srcObject = dest.stream;
-      this.el.play().then(() => this.note('element playing'), (e) => this.note(`element play failed ${e?.name} ${e?.message}`));
-      this.out = dest;
-    } else {
-      this.el?.pause(); this.el = null;
-      this.out = this.ctx.destination;
-    }
-  }
-
   setMuted(muted: boolean) {
     this.set({ muted });
     this.pending = [];
@@ -241,8 +210,7 @@ export class LiveCall {
     document.removeEventListener('visibilitychange', this.onVisible);
     this.note(`end error=${this.view.error ?? ''}`);
     const { snap: _snap, ...log } = this.diag;
-    void api.callLog(this.bot, { ...log, route: this.view.route, status: this.view.status, ms: Date.now() - this.view.started });
-    this.el?.pause(); this.el = null;
+    void api.callLog(this.bot, { ...log, status: this.view.status, ms: Date.now() - this.view.started });
     try { this.ws?.close(1000); } catch { /* closed */ }
     this.ws = null;
     this.flush();
