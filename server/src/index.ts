@@ -20,7 +20,6 @@ import { AREAS, listFiles, open, resolveFile, type Area } from './library.js';
 import { basename } from 'node:path';
 import { COMMANDS, findCommand } from './commands.js';
 import { parseUsage } from './usage.js';
-import { MonthlyUsage, monthlyLines } from './monthly.js';
 import { safeName } from './media.js';
 import { System, type SystemOp } from './system.js';
 import { readIncidents } from './live.js';
@@ -175,18 +174,10 @@ app.post('/api/logout', async (req, reply) => {
 app.get('/api/me', async (req) => ({ signedIn: signedIn(req) }));
 // What's live: the commit deploy.sh stamped (compare with GitHub). Absent in dev.
 // Plan limits for Settings: Hermes's read-only /usage, run on the default bot's chat (the limits are account-wide).
-// Providers with no plan limits (Gemini) get this month's totals across all bots instead.
-const monthly = new MonthlyUsage(cfg.hermesHome, join(dirname(cfg.seenFile), 'usage-month.json'));
-const readMonthly = () => { try { return monthly.read(); } catch (e) { app.log.warn({ err: e }, 'monthly usage'); return null; } };
-setInterval(readMonthly, 3600_000).unref(); // keeps the month-start baseline within an hour of the 1st
-readMonthly();
 app.get('/api/usage', { preHandler: guard }, async (_req, reply) => {
   try {
     const r: any = await hermes.command('default', 'usage', '');
-    const u = parseUsage(typeof r?.text === 'string' ? r.text : '');
-    if (u.limits.length || u.other.length) return u;
-    const m = readMonthly();
-    return m ? { limits: [], ...monthlyLines(m) } : u;
+    return parseUsage(typeof r?.text === 'string' ? r.text : '');
   } catch (e) { return fail(reply, e); }
 });
 
