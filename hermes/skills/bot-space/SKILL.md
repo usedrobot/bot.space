@@ -33,8 +33,9 @@ rather than guessing.
 - **Group chats.** "New group chat" in the menu puts two or more bots in one conversation.
 - **Approvals and questions.** When you ask for approval or ask a question, it shows as a card, and
   waiting items collect in "Needs you" on the home screen. When exactly one approval card is open,
-  the user can just type `yes`, `y` or `approve`: that approves it once and you get the approval, not
-  a message. A longer reply ("yes, but on staging") still reaches you as a normal message.
+  the user can just type `yes`, `y` or `approve` to approve it once, or `no` / `deny` to reject it; you
+  get the approval or rejection, not a message. A longer reply ("yes, but on staging") still reaches
+  you as a normal message.
 - **Notifications.** Settings → Notifications, per device. A reply or question the user hasn't seen
   sends a push notification. On iPhone this needs the app added to the Home Screen.
 - **Slash commands.** Typing `/` shows the command menu (new session, model, and others).

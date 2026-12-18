@@ -1019,7 +1019,7 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
         step: e.label, bubbles: l.bubbles.length && l.bubbles[l.bubbles.length - 1].trim() ? [...l.bubbles, ''] : l.bubbles,
       })); break;
       // Read again shortly after: the first read can land before Hermes has stored the reply.
-      // The turn the approval let through is over: its "Approved via chat" copy has done its job.
+      // The turn the chat answer let through is over: its "Approved/Rejected via chat" copy has done its job.
       case 'complete': refresh(); setTimeout(refresh, 1500); markSeen(); loadInfo(); clearYes(); break;
       case 'aside': note({ title: e.title, text: e.text }); break;
       case 'prompt': setPrompts((p) => [...p.filter((x) => x.id !== e.prompt.id), e.prompt]); markSeen(); break;
@@ -1513,7 +1513,7 @@ function ThreadChat({ bot, thread, onBack, onPanel, picker, onLost }: { bot: Bot
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [count, sending]);
   const yes = useSayYes(data?.prompts ?? [], (id, r) => api.threadAnswer(bot.name, thread.id, id, r));
   const [hint, setHint] = useState(false);
-  // Once the turn the approval let through ends, drop its "Approved via chat" copy.
+  // Once the turn the chat answer let through ends, drop its "Approved/Rejected via chat" copy.
   const wasRunning = useRef(false);
   const clearYes = yes.clear;
   useEffect(() => {
@@ -1553,7 +1553,7 @@ function ThreadChat({ bot, thread, onBack, onPanel, picker, onLost }: { bot: Bot
             : <Bubble key={m.msg!.id} bot={bot.name} m={m.msg!} />)}
           {sending && <div className="msg user"><div className="bubble-wrap"><div className="bubble">{sending}</div></div><div className="meta">Sending…</div></div>}
           {yes.card}
-          {hint && <p className="faint conn-note">{MANY_HINT.title}: tap the card you want to approve.</p>}
+          {hint && <p className="faint conn-note">{MANY_HINT.title}: tap the card you want to answer.</p>}
           {data?.prompts.map((p) => <PromptCard key={p.id} p={p} bot={bot.name} onDone={load} onErr={setErr}
             answer={(id, r) => api.threadAnswer(bot.name, thread.id, id, r)} />)}
           {data?.running && <div className="step"><Avatar bot={bot} size={22} working /><span className="shimmer">Thinking</span></div>}
@@ -1742,33 +1742,38 @@ const LETTERS = 'ABCDEFGHIJ';
 const CHOICE_WORDS: Record<string, string> = { once: 'Approve once', session: 'Approve for this chat', always: 'Always approve', deny: 'Reject' };
 
 /**
- * "yes" typed in the composer approves the one open approval card (approve once) instead of reaching the bot.
+ * "yes" / "no" typed in the composer answers the one open approval card (approve once / reject) instead of reaching the bot.
  * Only on an explicit submit; 0 or 2+ open cards, or any longer text, go to the bot as usual (see say-yes.ts).
- * The card itself goes away when Hermes settles it, so `approved` keeps an "Approved via chat" copy on screen.
+ * The card itself goes away when Hermes settles it, so `answered` keeps an "Approved/Rejected via chat" copy on screen.
  */
 function useSayYes(prompts: Prompt[], answer: (id: string, reply: string) => Promise<unknown>) {
-  const [approved, setApproved] = useState<Prompt | null>(null);
+  const [answered, setAnswered] = useState<{ p: Prompt; choice: 'once' | 'deny' } | null>(null);
   const inFlight = useRef(false);
   /** 'done' = handled here; 'send' / 'many' = send it as a message (many: also say which card to tap). */
   const intercept = async (text: string, attachments: number): Promise<'done' | 'send' | 'many'> => {
     const r = sayYes(text, attachments, prompts, Date.now());
     if (r.do === 'send') return r.many ? 'many' : 'send';
-    if (inFlight.current) return 'done'; // a double Enter while the first yes is on its way
+    if (inFlight.current) return 'done'; // a double Enter while the first answer is on its way
     inFlight.current = true;
-    try { await answer(r.id, 'once'); setApproved(prompts.find((p) => p.id === r.id) ?? null); }
-    finally { inFlight.current = false; }
+    try {
+      await answer(r.id, r.choice);
+      const p = prompts.find((x) => x.id === r.id);
+      setAnswered(p ? { p, choice: r.choice } : null);
+    } finally { inFlight.current = false; }
     return 'done';
   };
-  const card = approved && (
+  const card = answered && (
     <div className="card">
-      <p className="card-q">{approved.text}</p>
-      <p className="card-done">✓ Approved via chat</p>
+      <p className="card-q">{answered.p.text}</p>
+      {answered.choice === 'deny'
+        ? <p className="card-done no">✗ Rejected via chat</p>
+        : <p className="card-done">✓ Approved via chat</p>}
     </div>
   );
-  const clear = useCallback(() => setApproved(null), []);
+  const clear = useCallback(() => setAnswered(null), []);
   return { intercept, card, clear };
 }
-const MANY_HINT = { title: 'Multiple approvals pending', text: 'Tap the card you want to approve. Your "yes" went to the bot as a message.' };
+const MANY_HINT = { title: 'Multiple approvals pending', text: 'Tap the card you want to answer. Your reply went to the bot as a message.' };
 
 function PromptCard({ p, bot, onDone, onErr, answer }: { p: Prompt; bot: string; onDone: () => void; onErr: (s: string) => void; answer?: (id: string, reply: string) => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
