@@ -116,6 +116,7 @@ button:disabled { cursor: default; opacity: .5; }
 /* approval / question card */
 .card { align-self: flex-start; width: min(100%, 520px); border: 1px solid var(--border-default); border-radius: 14px; padding: 12px; display: grid; gap: 6px; background: var(--surface-raised); }
 .card-q { margin: 0 0 4px; font-weight: 500; color: var(--text-primary); }
+.card-done { margin: 0; font-size: 13px; font-weight: 500; color: var(--status-ok); }
 .card-detail { font: 12px var(--font-mono); background: var(--bg-sunken); border-radius: 8px; padding: 8px; margin: 0 0 4px; overflow-x: auto; white-space: pre-wrap; }
 .choice { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px 10px; border: 1px solid var(--border-hairline); border-radius: 10px; background: none; }
 .choice:hover:not(:disabled) { background: var(--surface-hover); }

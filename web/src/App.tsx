@@ -9,6 +9,7 @@ import { buildSchedule, DAY_NAMES, HOURS, humanCron, parseSchedule, type Freq } 
 import { failedAnchors } from './feed';
 import { ROLES } from './roles';
 import { appWord, live as stillOpen, needLine, tickFor, timeLeft } from './needs';
+import { sayYes } from './say-yes';
 import { activity, api, stream, SignedOut, type Attached, type StagedImage, type Bot, type BotEvent, type ChatInfo, type ChatMessage, type Cmd, type CommandResult, type LibFile, type Group, type ModelChoices, type Connection, type Prompt, type Usage, type Waiting, type CatalogApp, type AppAccount, type Shelf, type Thread, type Step, type RoomEvent, type RoutineInput, type RoutineRun, type RoomStatus, type Routine } from './api';
 import { LiveView } from './Live';
 import { applyLive, StepsRow } from './Steps';
@@ -921,6 +922,7 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
   });
 
   const [quote, setQuote] = useState<{ text: string; n: number } | null>(null);
+  const yes = useSayYes(prompts, (id, r) => api.answer(bot.name, id, r));
 
   const react = async (rowId: number, emoji: string | null) => {
     try {
@@ -933,6 +935,7 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
   // The staged paths ride on the send; Retry reuses them (no re-upload), so the bot never gets duplicates.
   const send = async (text: string, clientId: string = crypto.randomUUID(), files: string[] = [], images: File[] = [], staged: StagedImage[] | null = null) => {
     stick.current = true;
+    yes.clear();
     setNotes([]); // command notes are replies to you, not part of the conversation; a new message moves on from them
     const upd = (patch: Partial<Pending>) => setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, ...patch } : x)));
     setPending((p) => [...p.filter((x) => x.clientId !== clientId), { clientId, at: Date.now(), text, files, images, staged, state: 'sending' }]);
@@ -1022,6 +1025,7 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
           {pending.filter((p) => p.state !== 'failed').map(pendingBubble)}
           {notes.map((n) => <NoteCard key={n.id} note={n} bot={bot.name} onClose={() => setNotes((ns) => ns.filter((x) => x.id !== n.id))} />)}
           {running && liveBubbles.map((b, i) => <Bubble key={`live${i}`} bot={bot.name} m={{ id: `live${i}`, rowId: null, role: 'assistant', text: b, ts: null, reactions: [] }} />)}
+          {yes.card}
           {prompts.map((p) => <PromptCard key={p.id} p={p} bot={bot.name} onDone={refresh} onErr={setErr} />)}
           {connection && <ConnectionCard c={connection} bot={bot.name} onErr={setErr} />}
           {running && (
@@ -1031,7 +1035,15 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
         </div>
       </div>
       {err && <div className="banner">{err} <button onClick={() => { setErr(''); refresh(); }}>Retry</button></div>}
-      <Composer bot={bot.name} quote={quote} onSend={(t, files, images) => send(t, undefined, files, images)} running={running} onStop={stop}
+      <Composer bot={bot.name} quote={quote} running={running} onStop={stop}
+        onSend={async (t, files, images) => {
+          let r: 'done' | 'send' | 'many';
+          try { r = await yes.intercept(t, files.length + images.length); }
+          catch (e: any) { if (e instanceof SignedOut) return onOut(); setErr(e.message); setRestore({ text: t, n: Date.now() }); refresh(); return; }
+          if (r === 'done') { stick.current = true; refresh(); return; }
+          send(t, undefined, files, images);
+          if (r === 'many') note(MANY_HINT);
+        }}
         stopping={stopping} placeholder={`Message ${bot.title}, or / for commands`} onErr={setErr}
         commands={cmds} onCommand={runCommand} restore={restore} />
       <InfoLine info={info} />
@@ -1385,9 +1397,16 @@ function ThreadChat({ bot, thread, onBack, onPanel, picker, onLost }: { bot: Bot
   useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, busy ? 1500 : 6000); return () => clearInterval(t); }, [busy, load]);
   const count = data?.messages.length ?? 0;
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [count, sending]);
+  const yes = useSayYes(data?.prompts ?? [], (id, r) => api.threadAnswer(bot.name, thread.id, id, r));
+  const [hint, setHint] = useState(false);
   const send = async (text: string) => {
     if (!text.trim()) return;
-    setSending(text); setErr('');
+    setHint(false); setErr('');
+    let r: 'done' | 'send' | 'many';
+    try { r = await yes.intercept(text, 0); } catch (e: any) { setErr(e.message); load(); return; }
+    if (r === 'done') { load(); return; }
+    yes.clear(); setHint(r === 'many');
+    setSending(text);
     try { await api.threadSend(bot.name, thread.id, text, crypto.randomUUID()); await load(); }
     catch (e: any) { setErr(e.message); }
     setSending(null);
@@ -1412,6 +1431,8 @@ function ThreadChat({ bot, thread, onBack, onPanel, picker, onLost }: { bot: Bot
             ? <div key={`d${m.key}`} className="day">{m.day}</div>
             : <Bubble key={m.msg!.id} bot={bot.name} m={m.msg!} />)}
           {sending && <div className="msg user"><div className="bubble-wrap"><div className="bubble">{sending}</div></div><div className="meta">Sending…</div></div>}
+          {yes.card}
+          {hint && <p className="faint conn-note">{MANY_HINT.title}: tap the card you want to approve.</p>}
           {data?.prompts.map((p) => <PromptCard key={p.id} p={p} bot={bot.name} onDone={load} onErr={setErr}
             answer={(id, r) => api.threadAnswer(bot.name, thread.id, id, r)} />)}
           {data?.running && <div className="step"><Avatar bot={bot} size={22} working /><span className="shimmer">Thinking</span></div>}
@@ -1598,6 +1619,34 @@ function NeedsButton({ waiting, bots, onOpen }: { waiting: Waiting[]; bots: Bot[
 
 const LETTERS = 'ABCDEFGHIJ';
 const CHOICE_WORDS: Record<string, string> = { once: 'Approve once', session: 'Approve for this chat', always: 'Always approve', deny: 'Reject' };
+
+/**
+ * "yes" typed in the composer approves the one open approval card (approve once) instead of reaching the bot.
+ * Only on an explicit submit; 0 or 2+ open cards, or any longer text, go to the bot as usual (see say-yes.ts).
+ * The card itself goes away when Hermes settles it, so `approved` keeps an "Approved via chat" copy on screen.
+ */
+function useSayYes(prompts: Prompt[], answer: (id: string, reply: string) => Promise<unknown>) {
+  const [approved, setApproved] = useState<Prompt | null>(null);
+  const inFlight = useRef(false);
+  /** 'done' = handled here; 'send' / 'many' = send it as a message (many: also say which card to tap). */
+  const intercept = async (text: string, attachments: number): Promise<'done' | 'send' | 'many'> => {
+    const r = sayYes(text, attachments, prompts, Date.now());
+    if (r.do === 'send') return r.many ? 'many' : 'send';
+    if (inFlight.current) return 'done'; // a double Enter while the first yes is on its way
+    inFlight.current = true;
+    try { await answer(r.id, 'once'); setApproved(prompts.find((p) => p.id === r.id) ?? null); }
+    finally { inFlight.current = false; }
+    return 'done';
+  };
+  const card = approved && (
+    <div className="card">
+      <p className="card-q">{approved.text}</p>
+      <p className="card-done">✓ Approved via chat</p>
+    </div>
+  );
+  return { intercept, card, clear: () => setApproved(null) };
+}
+const MANY_HINT = { title: 'Multiple approvals pending', text: 'Tap the card you want to approve. Your "yes" went to the bot as a message.' };
 
 function PromptCard({ p, bot, onDone, onErr, answer }: { p: Prompt; bot: string; onDone: () => void; onErr: (s: string) => void; answer?: (id: string, reply: string) => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
