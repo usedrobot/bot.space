@@ -10,6 +10,7 @@ import { failedAnchors } from './feed';
 import { ROLES } from './roles';
 import { appWord, live as stillOpen, needLine, tickFor, timeLeft } from './needs';
 import { sayYes } from './say-yes';
+import * as sec from './sections';
 import { activity, api, stream, SignedOut, type Attached, type StagedImage, type Bot, type BotEvent, type ChatInfo, type ChatMessage, type Cmd, type CommandResult, type LibFile, type Group, type ModelChoices, type Connection, type Prompt, type Usage, type Waiting, type CatalogApp, type AppAccount, type Shelf, type Thread, type Step, type RoomEvent, type RoutineInput, type RoutineRun, type RoomStatus, type Routine } from './api';
 import { LiveView } from './Live';
 import { applyLive, StepsRow } from './Steps';
@@ -31,6 +32,7 @@ function useCommands(): Cmd[] {
 }
 
 const LAST_BOT = 'bs.lastBot';
+const SECTIONS = 'bs.sections';
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
@@ -93,7 +95,10 @@ function Shell({ onOut }: { onOut: () => void }) {
   const [panel, setPanel] = useState(false);
   // The open topic thread per bot (null = its main Bot Chat).
   const [threadOf, setThreadOf] = useState<Record<string, Thread | null>>({});
-  const [modal, setModal] = useState<null | 'menu' | 'bot' | 'group'>(null);
+  const [modal, setModal] = useState<Modal>(null);
+  // Bot sections (per device). None stored = the flat list, exactly as before.
+  const [sections, setSectionsRaw] = useState<sec.Sections>(() => sec.parse(store.get(SECTIONS)));
+  const setSections = useCallback((s: sec.Sections) => { setSectionsRaw(s); store.set(SECTIONS, JSON.stringify(s)); }, []);
   // Phones get a home list (the default bot on top) instead of the rail; a chat opens over it and Back returns.
   const mobile = useMobile();
   const [home, setHome] = useState(() => !new URLSearchParams(location.search).get('bot'));
@@ -148,20 +153,40 @@ function Shell({ onOut }: { onOut: () => void }) {
   const modals = <>
     {modal === 'bot' && <AddBot onClose={() => setModal(null)} onDone={async (name) => { setModal(null); await load(); open(name); }} />}
     {modal === 'group' && <NewGroup bots={bots} onClose={() => setModal(null)} onDone={async (id) => { setModal(null); await load(); open(`g:${id}`); }} />}
+    {modal === 'sections' && <SectionsSheet bots={bots} sections={sections} onChange={setSections} onClose={() => setModal(null)} />}
   </>;
+  const unreadBot = (name: string) => !!bots.find((b) => b.name === name)?.unread && name !== active;
   if (mobile && (home || (!bot && !group))) return <>
-    <Home bots={bots} groups={groups} working={live} waiting={waiting} err={err} onOpen={open} modal={modal} setModal={setModal} onSignOut={signOut} />
+    <Home bots={bots} groups={groups} working={live} waiting={waiting} err={err} onOpen={open} modal={modal} setModal={setModal} onSignOut={signOut}
+      sections={sections} onToggle={(id) => setSections(sec.toggle(sections, id))} />
     {modals}
   </>;
   return (
     <div className="shell">
       <nav className="rail" aria-label="Bots">
         <div className="rail-list">
-        {/* The default profile is chief of staff: first, with a divider under it. */}
-        {[...bots].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map((b) => [
-          <RailBot key={b.name} bot={b} on={b.name === active} working={!!live[b.name]} needs={needs(b.name)} unread={b.unread && b.name !== active} onClick={() => open(b.name)} />,
-          b.isDefault && bots.length > 1 ? <div key="chief-sep" className="rail-sep" /> : null,
-        ])}
+        {/* The default profile is chief of staff: first, with a divider under it. Then any sections, then the rest. */}
+        {(() => {
+          const chief = bots.find((b) => b.isDefault);
+          const rest = bots.filter((b) => b !== chief);
+          const lay = sec.layout(rest.map((b) => b.name), sections);
+          const railBot = (name: string) => {
+            const b = bots.find((x) => x.name === name)!;
+            return <RailBot key={b.name} bot={b} on={b.name === active} working={!!live[b.name]} needs={needs(b.name)} unread={b.unread && b.name !== active} onClick={() => open(b.name)} />;
+          };
+          return [
+            chief && railBot(chief.name),
+            chief && bots.length > 1 ? <div key="chief-sep" className="rail-sep" /> : null,
+            ...lay.sections.flatMap((x) => [
+              <RailSection key={`s:${x.id}`} section={x} needs={x.shown.some(needs)} unread={x.shown.some(unreadBot)}
+                onToggle={() => setSections(sec.toggle(sections, x.id))} />,
+              // A collapsed section still shows the bot whose chat is open.
+              ...x.shown.filter((n) => !x.collapsed || n === active).map(railBot),
+            ]),
+            lay.sections.length > 0 && lay.ungrouped.length > 0 ? <div key="sec-sep" className="rail-sep" /> : null,
+            ...lay.ungrouped.map(railBot),
+          ];
+        })()}
         {groups.length > 0 && <div className="rail-sep" />}
         {groups.map((g) => (
           <RailGroup key={g.id} group={g} bots={bots} on={`g:${g.id}` === active} needs={waiting.some((w) => w.group?.id === g.id)} unread={!!g.unread && `g:${g.id}` !== active} onClick={() => open(`g:${g.id}`)} />
@@ -173,6 +198,7 @@ function Shell({ onOut }: { onOut: () => void }) {
             <div className="rail-menu" role="menu">
               <button role="menuitem" onClick={() => setModal('bot')}>Add a bot</button>
               <button role="menuitem" onClick={() => setModal('group')} disabled={bots.length < 2}>New group chat</button>
+              <button role="menuitem" onClick={() => setModal('sections')} disabled={bots.length < 2}>{sections.length ? 'Sections' : 'New section'}</button>
             </div>
           )}
         </div>
@@ -230,16 +256,44 @@ function when(ts: number) {
 }
 
 /** Phone home: the default bot (chief of staff) up top, then every other bot and group chat, most recent first. */
-function Home({ bots, groups, working, waiting, err, onOpen, modal, setModal, onSignOut }: {
+type Modal = null | 'menu' | 'bot' | 'group' | 'sections';
+
+function Home({ bots, groups, working, waiting, err, onOpen, modal, setModal, onSignOut, sections, onToggle }: {
   bots: Bot[]; groups: Group[]; working: Record<string, boolean>; waiting: Waiting[]; err: string; onOpen: (key: string) => void;
-  modal: null | 'menu' | 'bot' | 'group'; setModal: (m: null | 'menu' | 'bot' | 'group') => void; onSignOut: () => void;
+  modal: Modal; setModal: (m: Modal) => void; onSignOut: () => void; sections: sec.Sections; onToggle: (id: string) => void;
 }) {
   const chief = bots.find((b) => b.isDefault) ?? null;
+  const botRow = (b: Bot) => ({ key: b.name, at: b.last?.ts ?? b.lastActive ?? 0, bot: b, group: null as Group | null });
+  const lay = sec.layout(bots.filter((b) => b !== chief).map((b) => b.name), sections);
+  const byName = (n: string) => bots.find((b) => b.name === n)!;
+  // Sections keep their own order; everything not in one (and every group chat) stays newest first.
   const rows = [
-    ...bots.filter((b) => b !== chief).map((b) => ({ key: b.name, at: b.last?.ts ?? b.lastActive ?? 0, bot: b, group: null as Group | null })),
+    ...lay.ungrouped.map((n) => botRow(byName(n))),
     ...groups.map((g) => ({ key: `g:${g.id}`, at: g.updatedAt, bot: null as Bot | null, group: g })),
   ].sort((a, b) => b.at - a.at);
+  const needsBot = (n: string) => waiting.some((w) => w.bot === n && !w.group);
   const botFor = (id: string) => bots.find((b) => b.name === id) ?? { name: id, shape: null, color: null };
+  const homeRow = (r: { key: string; at: number; bot: Bot | null; group: Group | null }) => (
+    <li key={r.key}>
+            <button className="home-row" onClick={() => onOpen(r.key)}>
+              {r.bot ? <span className="needs-wrap"><Avatar bot={r.bot} size={48} working={!!working[r.bot.name]} />
+                {waiting.some((w) => w.bot === r.bot!.name && !w.group) && <span className="needs-badge" aria-label="needs you">!</span>}</span>
+                : <span className="needs-wrap"><span className="home-group-face">{r.group!.members.slice(0, 2).map((m) => <Avatar key={m.id} bot={botFor(m.id)} size={30} />)}</span>
+                  {waiting.some((w) => w.group?.id === r.group!.id) && <span className="needs-badge" aria-label="needs you">!</span>}</span>}
+              <span className="home-row-main">
+                <span className="home-row-top">
+                  <span className="home-row-name">{r.bot ? r.bot.title : r.group!.name}{r.group && <span className="home-group-icon" aria-label="group chat"> 👥</span>}</span>
+                  {r.at > 0 && <span className="home-row-time">{when(r.at)}</span>}
+                </span>
+                <span className="home-row-sub">
+                  {r.bot ? (r.bot.last ? `${r.bot.last.role === 'user' ? 'You: ' : ''}${previewText(r.bot.last.text)}` : r.bot.description || 'Say hi')
+                    : r.group!.members.map((m) => (bots.find((b) => b.name === m.id)?.title ?? m.id)).join(', ')}
+                </span>
+              </span>
+              {(r.bot ? r.bot.unread : r.group!.unread) && <span className="home-dot" aria-label="new messages" />}
+            </button>
+          </li>
+  );
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (modal !== 'menu') return;
@@ -258,6 +312,7 @@ function Home({ bots, groups, working, waiting, err, onOpen, modal, setModal, on
             <div className="rail-menu home-menu" role="menu">
               <button role="menuitem" onClick={() => setModal('bot')}>Add a bot</button>
               <button role="menuitem" onClick={() => setModal('group')} disabled={bots.length < 2}>New group chat</button>
+              <button role="menuitem" onClick={() => setModal('sections')} disabled={bots.length < 2}>{sections.length ? 'Sections' : 'New section'}</button>
             </div>
           )}
         </div>
@@ -281,28 +336,20 @@ function Home({ bots, groups, working, waiting, err, onOpen, modal, setModal, on
           <span className="home-chief-role">Chief of staff</span>
         </button>
       )}
+      {lay.sections.map((x) => (
+        <section key={x.id} className="home-section" aria-label={sec.label(x)}>
+          <button className="home-section-head" aria-expanded={!x.collapsed} onClick={() => onToggle(x.id)}>
+            <span className="chev" aria-hidden>{x.collapsed ? '▸' : '▾'}</span>
+            <span className="home-section-name">{sec.label(x)}</span>
+            {x.collapsed && (x.shown.some(needsBot) ? <span className="needs-badge inline" aria-label="needs you">!</span>
+              : x.shown.some((n) => byName(n).unread) && <span className="home-dot" aria-label="new messages" />)}
+          </button>
+          {!x.collapsed && <ul className="home-list">{x.shown.map((n) => homeRow(botRow(byName(n))))}</ul>}
+        </section>
+      ))}
+      {lay.sections.length > 0 && rows.length > 0 && <div className="home-section-rest" aria-hidden />}
       <ul className="home-list">
-        {rows.map((r) => (
-          <li key={r.key}>
-            <button className="home-row" onClick={() => onOpen(r.key)}>
-              {r.bot ? <span className="needs-wrap"><Avatar bot={r.bot} size={48} working={!!working[r.bot.name]} />
-                {waiting.some((w) => w.bot === r.bot!.name && !w.group) && <span className="needs-badge" aria-label="needs you">!</span>}</span>
-                : <span className="needs-wrap"><span className="home-group-face">{r.group!.members.slice(0, 2).map((m) => <Avatar key={m.id} bot={botFor(m.id)} size={30} />)}</span>
-                  {waiting.some((w) => w.group?.id === r.group!.id) && <span className="needs-badge" aria-label="needs you">!</span>}</span>}
-              <span className="home-row-main">
-                <span className="home-row-top">
-                  <span className="home-row-name">{r.bot ? r.bot.title : r.group!.name}{r.group && <span className="home-group-icon" aria-label="group chat"> 👥</span>}</span>
-                  {r.at > 0 && <span className="home-row-time">{when(r.at)}</span>}
-                </span>
-                <span className="home-row-sub">
-                  {r.bot ? (r.bot.last ? `${r.bot.last.role === 'user' ? 'You: ' : ''}${previewText(r.bot.last.text)}` : r.bot.description || 'Say hi')
-                    : r.group!.members.map((m) => (bots.find((b) => b.name === m.id)?.title ?? m.id)).join(', ')}
-                </span>
-              </span>
-              {(r.bot ? r.bot.unread : r.group!.unread) && <span className="home-dot" aria-label="new messages" />}
-            </button>
-          </li>
-        ))}
+        {rows.map(homeRow)}
       </ul>
     </main>
   );
@@ -506,6 +553,71 @@ function NewGroup({ bots, onClose, onDone }: { bots: Bot[]; onClose: () => void;
           <button className="ws-primary" disabled={busy || !name.trim() || picked.length < 2}>{busy ? 'Starting…' : 'Start group chat'}</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** A section header in the rail: tap to fold. Folded, it still shows "!" or a dot when a bot inside needs you. */
+function RailSection({ section, needs, unread, onToggle }: { section: sec.Section; needs: boolean; unread: boolean; onToggle: () => void }) {
+  return (
+    <button className="rail-section" title={sec.label(section)} aria-expanded={!section.collapsed} aria-label={`${sec.label(section)} section`} onClick={onToggle}>
+      <span className="chev" aria-hidden>{section.collapsed ? '▸' : '▾'}</span>
+      <span className="rail-section-name">{sec.label(section)}</span>
+      {section.collapsed && (needs ? <span className="needs-badge" aria-label="needs you">!</span> : unread && <span className="rail-unread" aria-label="new messages" />)}
+    </button>
+  );
+}
+
+/** Create, rename, order and delete sections, and put bots in them. The chief of staff and group chats stay where they are. */
+function SectionsSheet({ bots, sections, onChange, onClose }: { bots: Bot[]; sections: sec.Sections; onChange: (s: sec.Sections) => void; onClose: () => void }) {
+  const [name, setName] = useState('');
+  useEscape(onClose);
+  const chief = bots.find((b) => b.isDefault);
+  const roster = bots.filter((b) => b !== chief).map((b) => b.name);
+  const lay = sec.layout(roster, sections);
+  const title = (n: string) => bots.find((b) => b.name === n)?.title ?? n;
+  const botLine = (n: string, inSection: boolean) => (
+    <li key={n} className="sec-bot">
+      <Avatar bot={bots.find((b) => b.name === n)!} size={22} /><span className="sec-bot-name">{title(n)}</span>
+      {inSection && <>
+        <button type="button" className="ghost sec-step" aria-label={`Move ${title(n)} up`} onClick={() => onChange(sec.moveBot(sections, n, -1, roster))}>↑</button>
+        <button type="button" className="ghost sec-step" aria-label={`Move ${title(n)} down`} onClick={() => onChange(sec.moveBot(sections, n, 1, roster))}>↓</button>
+      </>}
+      <select aria-label={`Section for ${title(n)}`} value={lay.sections.find((x) => x.shown.includes(n))?.id ?? ''}
+        onChange={(e) => onChange(sec.place(sections, n, e.target.value || null))}>
+        <option value="">No section</option>
+        {sections.map((x) => <option key={x.id} value={x.id}>{sec.label(x)}</option>)}
+      </select>
+    </li>
+  );
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal sec-sheet" role="dialog" aria-modal="true" aria-labelledby="sec-title" onClick={(e) => e.stopPropagation()}>
+        <h2 id="sec-title">Sections</h2>
+        <p className="faint">Group your bots under headings you can fold away. {chief ? `${chief.title} stays on top and group` : 'Group'} chats stay where they are. Saved on this device.</p>
+        <form className="sec-new" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onChange(sec.add(sections, name, crypto.randomUUID())); setName(''); } }}>
+          <input autoFocus maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="New section, e.g. Clients" aria-label="New section name" />
+          <button className="ws-primary" disabled={!name.trim()}>Add</button>
+        </form>
+        {lay.sections.map((x, i) => (
+          <div key={x.id} className="sec-block">
+            <div className="sec-head">
+              <input value={x.name} maxLength={30} aria-label="Section name" onChange={(e) => onChange(sec.rename(sections, x.id, e.target.value))} />
+              <button type="button" className="ghost sec-step" aria-label={`Move ${sec.label(x)} up`} disabled={i === 0} onClick={() => onChange(sec.moveSection(sections, x.id, -1))}>↑</button>
+              <button type="button" className="ghost sec-step" aria-label={`Move ${sec.label(x)} down`} disabled={i === sections.length - 1} onClick={() => onChange(sec.moveSection(sections, x.id, 1))}>↓</button>
+              <button type="button" className="ghost sec-del" aria-label={`Delete ${sec.label(x)}`} title="Delete the section (its bots move to No section)" onClick={() => onChange(sec.remove(sections, x.id))}>Delete</button>
+            </div>
+            {x.shown.length ? <ul className="sec-bots">{x.shown.map((n) => botLine(n, true))}</ul> : <p className="faint sec-empty">No bots yet: pick this section next to a bot below.</p>}
+          </div>
+        ))}
+        {lay.ungrouped.length > 0 && (
+          <div className="sec-block">
+            <div className="sec-head"><span className="sec-rest">No section</span></div>
+            <ul className="sec-bots">{lay.ungrouped.map((n) => botLine(n, false))}</ul>
+          </div>
+        )}
+        <div className="modal-actions"><button type="button" className="ws-primary" onClick={onClose}>Done</button></div>
+      </div>
     </div>
   );
 }

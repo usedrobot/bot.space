@@ -707,3 +707,30 @@ a.brief-card:hover { background: var(--surface-hover); border-color: var(--borde
 .call-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .call-acts .ws-primary { width: auto; margin: 0; padding: 7px 16px; }
 .call-list .link-btn { width: auto; padding: 4px 8px; }
+
+/* Bot sections (rail headers, phone Home headings, the Sections sheet). */
+.rail-section { position: relative; width: 56px; display: flex; align-items: center; gap: 2px; margin-top: 4px; padding: 3px 4px; border: 0; border-radius: 8px; background: none; color: var(--text-muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.rail-section:hover { background: var(--surface-hover); color: var(--text-primary); }
+.rail-section .chev { flex: none; font-size: 12px; line-height: 1; }
+.rail-section-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-section .needs-badge { top: -6px; right: -4px; }
+.rail-section .rail-unread { top: -3px; right: -2px; }
+.home-section { display: grid; gap: 2px; }
+.home-section-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 6px 4px; border: 0; background: none; color: var(--text-muted); font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; text-align: left; cursor: pointer; }
+.home-section-head .chev { font-size: 15px; line-height: 1; width: 14px; }
+.home-section-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-section-head .needs-badge.inline { position: static; }
+.home-section-rest { height: 1px; margin: 10px 6px; background: var(--border-hairline); }
+.sec-sheet { gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.sec-new, .sec-head, .sec-bot { display: flex; align-items: center; gap: 6px; }
+.sec-new input, .sec-head input { flex: 1 1 0; width: 0; min-width: 0; }
+.sec-new .ws-primary { flex: none; width: auto; margin-top: 0; padding: 7px 16px; }
+.sec-block { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border-hairline); }
+.sec-rest { flex: 1; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.sec-bots { list-style: none; margin: 0; padding: 0 0 0 4px; display: grid; gap: 2px; }
+.sec-bot { font-size: 14px; color: var(--text-primary); }
+.sec-bot-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-bot select { font: inherit; font-size: 14px; max-width: 45%; padding: 4px 6px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-app); color: var(--text-primary); }
+.sec-step { min-width: 32px; min-height: 32px; height: 32px; padding: 0; }
+.sec-del { min-height: 32px; height: 32px; padding: 0 10px; color: var(--status-danger); }
+.sec-empty { margin: 0; font-size: 13px; }

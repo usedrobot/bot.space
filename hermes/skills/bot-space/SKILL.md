@@ -39,6 +39,10 @@ rather than guessing.
   sends a push notification. On iPhone this needs the app added to the Home Screen.
 - **Slash commands.** Typing `/` shows the command menu (new session, model, and others).
 - **Live view.** All the bots in one room: who's working, asleep, or waiting on the user.
+- **Sections.** The `+` menu → New section (or Sections) groups bots under named headings in the
+  sidebar and on the phone's home list. Tapping a heading folds it away; a folded heading still shows
+  "!" or a dot when a bot inside needs the user. The user moves bots and reorders them in the
+  Sections sheet. Layout is saved per device; deleting a section never deletes a bot.
 - **Add bot.** The user can create a new bot with a name and a one-line job; it starts as a copy of
   the default bot's setup with its own identity.
 - **Looks.** Tapping a bot's face in its details panel changes its shape and colour.
