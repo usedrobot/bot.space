@@ -12,7 +12,9 @@ export const isYes = (text: string) => /^(yes|y|approve)[\s.!?,;:]*$/i.test(text
 export function sayYes(text: string, attachments: number, cards: Card[], now: number):
   { do: 'approve'; id: string } | { do: 'send'; many: boolean } {
   if (attachments > 0 || !isYes(text)) return { do: 'send', many: false };
-  const open = cards.filter((c) => c.kind === 'approval' && (!c.deadlineAt || c.deadlineAt > now));
+  const open = cards.filter((c) => !c.deadlineAt || c.deadlineAt > now);
+  // An open question beside the approval: the "yes" may be its answer, so it goes to the bot.
+  if (open.some((c) => c.kind !== 'approval')) return { do: 'send', many: false };
   if (open.length > 1) return { do: 'send', many: true };
   if (open.length === 1 && open[0].choices.includes('once')) return { do: 'approve', id: open[0].id };
   return { do: 'send', many: false };

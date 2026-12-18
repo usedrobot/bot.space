@@ -709,12 +709,12 @@ a.brief-card:hover { background: var(--surface-hover); border-color: var(--borde
 .call-list .link-btn { width: auto; padding: 4px 8px; }
 
 /* Bot sections (rail headers, phone Home headings, the Sections sheet). */
-.rail-section { position: relative; width: 56px; display: flex; align-items: center; gap: 2px; margin-top: 4px; padding: 3px 4px; border: 0; border-radius: 8px; background: none; color: var(--text-muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.rail-section { position: relative; width: calc(var(--rail-w) - 8px); display: flex; align-items: center; gap: 2px; margin-top: 4px; padding: 3px 4px; border: 0; border-radius: 8px; background: none; color: var(--text-muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
 .rail-section:hover { background: var(--surface-hover); color: var(--text-primary); }
 .rail-section .chev { flex: none; font-size: 12px; line-height: 1; }
 .rail-section-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-section .needs-badge { top: -6px; right: -4px; }
-.rail-section .rail-unread { top: -3px; right: -2px; }
+.rail-section .needs-badge { top: -1px; right: 0; min-width: 16px; height: 16px; font-size: 11px; }
+.rail-section .rail-unread { top: 0; right: 2px; }
 .home-section { display: grid; gap: 2px; }
 .home-section-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 6px 4px; border: 0; background: none; color: var(--text-muted); font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; text-align: left; cursor: pointer; }
 .home-section-head .chev { font-size: 15px; line-height: 1; width: 14px; }

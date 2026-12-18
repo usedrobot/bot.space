@@ -28,6 +28,8 @@ test('attachments, expired cards, questions and cards without "once" are left al
   assert.deepEqual(sayYes('yes', 0, [card('a', { deadlineAt: 900 })], 500), { do: 'approve', id: 'a' });
   assert.deepEqual(sayYes('yes', 0, [{ id: 'q', kind: 'clarify', choices: ['yes', 'no'], deadlineAt: null }], 0), { do: 'send', many: false });
   assert.deepEqual(sayYes('yes', 0, [card('a', { choices: ['deny'] })], 0), { do: 'send', many: false });
-  // An open question beside one approval doesn't block it.
-  assert.deepEqual(sayYes('y', 0, [card('a'), { id: 'q', kind: 'clarify', choices: [], deadlineAt: null }], 0), { do: 'approve', id: 'a' });
+  // An open question beside the approval: "yes" may answer it, so it goes to the bot.
+  assert.deepEqual(sayYes('y', 0, [card('a'), { id: 'q', kind: 'clarify', choices: [], deadlineAt: null }], 0), { do: 'send', many: false });
+  // ...unless that question has expired.
+  assert.deepEqual(sayYes('y', 0, [card('a'), { id: 'q', kind: 'clarify', choices: [], deadlineAt: 1 }], 5), { do: 'approve', id: 'a' });
 });

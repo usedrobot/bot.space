@@ -955,6 +955,8 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [connection, setConnection] = useState<Connection | null>(null);
+  const yes = useSayYes(prompts, (id, r) => api.answer(bot.name, id, r));
+  const clearYes = yes.clear;
   const [running, setRunning] = useState(false);
   const [live, setLive] = useState<Live>({ bubbles: [], step: null, steps: [] });
   const [pending, setPending] = useState<Pending[]>([]);
@@ -1017,7 +1019,8 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
         step: e.label, bubbles: l.bubbles.length && l.bubbles[l.bubbles.length - 1].trim() ? [...l.bubbles, ''] : l.bubbles,
       })); break;
       // Read again shortly after: the first read can land before Hermes has stored the reply.
-      case 'complete': refresh(); setTimeout(refresh, 1500); markSeen(); loadInfo(); break;
+      // The turn the approval let through is over: its "Approved via chat" copy has done its job.
+      case 'complete': refresh(); setTimeout(refresh, 1500); markSeen(); loadInfo(); clearYes(); break;
       case 'aside': note({ title: e.title, text: e.text }); break;
       case 'prompt': setPrompts((p) => [...p.filter((x) => x.id !== e.prompt.id), e.prompt]); markSeen(); break;
       case 'prompt.settled': setPrompts((p) => p.filter((x) => x.id !== e.id)); break;
@@ -1026,7 +1029,7 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
         if (!e.connection.settled) markSeen(); break;
       case 'history.changed': refresh(); break;
     }
-  }, refresh, setOnline), [bot.name, refresh, markSeen, loadInfo]);
+  }, refresh, setOnline), [bot.name, refresh, markSeen, loadInfo, clearYes]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -1034,7 +1037,6 @@ function Chat({ bot, onOut, onBack, onPanel, onWorking, onSeen, picker }: { bot:
   });
 
   const [quote, setQuote] = useState<{ text: string; n: number } | null>(null);
-  const yes = useSayYes(prompts, (id, r) => api.answer(bot.name, id, r));
 
   const react = async (rowId: number, emoji: string | null) => {
     try {
@@ -1511,6 +1513,13 @@ function ThreadChat({ bot, thread, onBack, onPanel, picker, onLost }: { bot: Bot
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [count, sending]);
   const yes = useSayYes(data?.prompts ?? [], (id, r) => api.threadAnswer(bot.name, thread.id, id, r));
   const [hint, setHint] = useState(false);
+  // Once the turn the approval let through ends, drop its "Approved via chat" copy.
+  const wasRunning = useRef(false);
+  const clearYes = yes.clear;
+  useEffect(() => {
+    if (data?.running) wasRunning.current = true;
+    else if (wasRunning.current) { wasRunning.current = false; clearYes(); }
+  }, [data?.running, clearYes]);
   const send = async (text: string) => {
     if (!text.trim()) return;
     setHint(false); setErr('');
@@ -1756,7 +1765,8 @@ function useSayYes(prompts: Prompt[], answer: (id: string, reply: string) => Pro
       <p className="card-done">✓ Approved via chat</p>
     </div>
   );
-  return { intercept, card, clear: () => setApproved(null) };
+  const clear = useCallback(() => setApproved(null), []);
+  return { intercept, card, clear };
 }
 const MANY_HINT = { title: 'Multiple approvals pending', text: 'Tap the card you want to approve. Your "yes" went to the bot as a message.' };
 
